@@ -65,48 +65,54 @@ class ScryfallBanSync:
 
         return stats
 
+    BANS_ENDPOINT = "/cards/search"
+
     async def _fetch_scryfall_bans(self) -> dict[str, list[dict]]:
-        """Obtener bans desde Scryfall API.
+        """Obtener bans desde Scryfall API usando búsqueda.
 
         Returns:
             Dict {format_code: [{name, reason, announced_date, effective_date}, ...]}
         """
-        url = f"{self.base_url}{self.BANS_ENDPOINT}"
-        logger.info(f"Fetching bans from Scryfall: {url}")
-
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            response = await client.get(url)
-            response.raise_for_status()
-            data = response.json()
-
-        # Scryfall returns bans grouped by format
-        # Response format: { "standard": [...], "modern": [...], ... }
-        # Each entry has: { "name": "Card Name", "reason": "...", "announcement": "2024-01-01" }
         bans_by_format: dict[str, list[dict]] = {}
 
-        for format_code, entries in data.items():
-            if not isinstance(entries, list):
-                continue
+        # Formatos MTG soportados
+        formats = ["standard", "modern", "legacy", "vintage", "commander", "pioneer", "pauper"]
 
-            format_code = format_code.lower()
-            banned_cards = []
+        async with httpx.AsyncClient(timeout=self.timeout) as client:
+            for fmt in formats:
+                try:
+                    # Scryfall usa query banned:<format> para buscar cartas baneadas
+                    url = f"{self.base_url}{self.BANS_ENDPOINT}?q=banned:{fmt}"
+                    logger.info(f"Fetching banned cards for {fmt} from Scryfall")
 
-            for entry in entries:
-                if not isinstance(entry, dict):
-                    continue
+                    response = await client.get(url)
+                    if response.status_code == 404:
+                        # No hay cartas baneadas para este formato
+                        bans_by_format[fmt] = []
+                        continue
 
-                card_name = entry.get("name")
-                if not card_name:
-                    continue
+                    response.raise_for_status()
+                    data = response.json()
 
-                banned_cards.append({
-                    "name": card_name,
-                    "reason": entry.get("reason"),
-                    "announced_date": self._parse_date(entry.get("announcement")),
-                    "effective_date": self._parse_date(entry.get("effective")),
-                })
+                    banned_cards = []
+                    for card in data.get("data", []):
+                        banned_cards.append({
+                            "name": card.get("name"),
+                            "reason": None,  # Scryfall no provee razón
+                            "announced_date": None,  # Scryfall no provee fecha
+                            "effective_date": None,
+                        })
 
-            bans_by_format[format_code] = banned_cards
+                    bans_by_format[fmt] = banned_cards
+                    logger.info(f"Found {len(banned_cards)} banned cards for {fmt}")
+
+                    # Respetar rate limit de Scryfall (100ms entre requests)
+                    import asyncio
+                    await asyncio.sleep(0.1)
+
+                except Exception as e:
+                    logger.warning(f"Error fetching bans for {fmt}: {e}")
+                    bans_by_format[fmt] = []
 
         logger.info(f"Fetched bans for {len(bans_by_format)} formats from Scryfall")
         return bans_by_format

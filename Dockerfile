@@ -19,7 +19,7 @@ COPY microservices/rules/src/rules_service /app/rules_service/
 COPY microservices/rules/pyproject.toml /tmp/pyproject.toml
 
 # Install external dependencies only
-RUN pip install --no-cache-dir fastapi uvicorn sqlalchemy asyncpg pydantic pydantic-settings click httpx prometheus-client structlog
+RUN pip install --no-cache-dir fastapi uvicorn sqlalchemy asyncpg pydantic pydantic-settings click httpx prometheus-client structlog redis
 
 # Set PYTHONPATH
 ENV PYTHONPATH=/app

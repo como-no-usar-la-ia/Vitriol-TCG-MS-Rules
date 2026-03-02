@@ -75,7 +75,7 @@ def sync_bans(game: str):
     init_db()
 
     async def do_sync():
-        async for session in get_session():
+        async with get_session() as session:
             sync = ScryfallBanSync(session)
             return await sync.sync_bans(game)
 
