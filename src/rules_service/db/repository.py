@@ -152,3 +152,32 @@ class RulesRepository:
             )
         )
         return list(result.scalars().all())
+
+    # === Métodos para validación de mazos ===
+
+    async def get_banned_card_names(self, format_id: UUID) -> set[str]:
+        """Obtener nombres de cartas baneadas como set para lookup rápido."""
+        banned = await self.get_banned_cards(format_id)
+        return {b.canonical_name for b in banned}
+
+    async def get_restricted_card_names(self, format_id: UUID) -> set[str]:
+        """Obtener nombres de cartas restringidas (ban_type='restricted')."""
+        result = await self.session.execute(
+            select(RuleBannedCard).where(
+                RuleBannedCard.format_id == format_id,
+                RuleBannedCard.ban_type == "restricted",
+            )
+        )
+        return {b.canonical_name for b in result.scalars().all()}
+
+    async def get_card_limits_dict(self, format_id: UUID) -> dict[str, int]:
+        """Obtener límites especiales de copias como dict {card_name: max_copies}."""
+        result = await self.session.execute(
+            select(RuleCardLimit).where(RuleCardLimit.format_id == format_id)
+        )
+        return {limit.canonical_name: limit.max_copies for limit in result.scalars().all()}
+
+    async def get_format_constraints_dict(self, format_id: UUID) -> dict[str, dict]:
+        """Obtener constraints como dict {constraint_type: constraint_value}."""
+        constraints = await self.get_format_constraints(format_id)
+        return {c.constraint_type: c.constraint_value for c in constraints}

@@ -86,3 +86,56 @@ class HealthResponse(BaseModel):
     timestamp: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)
     )
+
+
+# === Schemas para validación de mazos ===
+
+
+class DeckCard(BaseModel):
+    """Carta en un mazo para validar."""
+
+    canonical_name: str = Field(..., min_length=1, max_length=300)
+    quantity: int = Field(default=1, ge=1)
+    is_commander: bool = False
+    is_sideboard: bool = False
+    color_identity: list[str] = Field(default_factory=list)
+    type_line: str | None = None
+
+
+class DeckValidationRequest(BaseModel):
+    """Request para validar un mazo."""
+
+    format_code: str = Field(..., min_length=1, max_length=50)
+    cards: list[DeckCard] = Field(..., min_length=1)
+    commander_name: str | None = None
+
+
+class ValidationError(BaseModel):
+    """Error de validación de una carta o regla."""
+
+    code: str
+    card_name: str | None = None
+    message: str
+    severity: str = "error"
+    details: dict = Field(default_factory=dict)
+
+
+class DeckValidationStats(BaseModel):
+    """Estadísticas del mazo validado."""
+
+    total_cards: int
+    unique_cards: int
+    main_deck_cards: int
+    sideboard_cards: int
+    commander: str | None = None
+
+
+class DeckValidationResponse(BaseModel):
+    """Respuesta de validación de mazo."""
+
+    valid: bool
+    format: str
+    game: str
+    errors: list[ValidationError] = Field(default_factory=list)
+    warnings: list[ValidationError] = Field(default_factory=list)
+    stats: DeckValidationStats
