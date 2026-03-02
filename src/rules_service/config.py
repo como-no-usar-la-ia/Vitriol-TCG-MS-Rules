@@ -55,6 +55,30 @@ class Settings(BaseServiceSettings):
         description="HTTP request timeout in seconds",
     )
 
+    # Scryfall sync
+    scryfall_api_url: str = Field(
+        default_factory=lambda: os.environ.get("RULES_SCRYFALL_API_URL", "https://api.scryfall.com"),
+        description="Scryfall API base URL",
+    )
+    sync_enabled: bool = Field(
+        default_factory=lambda: os.environ.get("RULES_SYNC_ENABLED", "true").lower() == "true",
+        description="Enable automatic ban sync from Scryfall",
+    )
+
+    # Redis cache
+    redis_url: str = Field(
+        default_factory=lambda: os.environ.get("RULES_REDIS_URL", "redis://localhost:6379/0"),
+        description="Redis URL for caching ban lists",
+    )
+    cache_ttl_seconds: int = Field(
+        default_factory=lambda: int(os.environ.get("RULES_CACHE_TTL_SECONDS", "3600")),
+        description="Cache TTL in seconds (default: 1 hour)",
+    )
+    cache_enabled: bool = Field(
+        default_factory=lambda: os.environ.get("RULES_CACHE_ENABLED", "true").lower() == "true",
+        description="Enable Redis caching",
+    )
+
     def get_nats_client_id(self) -> str:
         """NATS client ID para el servicio."""
         return super().get_nats_client_id(service_name="rules")

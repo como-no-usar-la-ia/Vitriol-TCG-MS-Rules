@@ -63,19 +63,70 @@ def health():
         raise click.Abort()
 
 
+@cli.command(name="sync-bans")
+@click.option("--game", default="mtg", help="Game code to sync (default: mtg)")
+def sync_bans(game: str):
+    """Sincronizar bans desde Scryfall API."""
+    import asyncio
+
+    from rules_service.database import get_session, init_db
+    from rules_service.services.sync_service import ScryfallBanSync
+
+    init_db()
+
+    async def do_sync():
+        async for session in get_session():
+            sync = ScryfallBanSync(session)
+            return await sync.sync_bans(game)
+
+    stats = asyncio.run(do_sync())
+
+    if "error" in stats:
+        click.echo(f"❌ Error: {stats['error']}", err=True)
+        raise click.Abort()
+
+    click.echo("")
+    click.echo(f"✅ Sync completado para {game}:")
+
+    total_added = 0
+    total_removed = 0
+    total_unchanged = 0
+    total_errors = 0
+
+    for format_code, format_stats in stats.items():
+        if format_stats.get("skipped"):
+            continue
+        total_added += format_stats.get("added", 0)
+        total_removed += format_stats.get("removed", 0)
+        total_unchanged += format_stats.get("unchanged", 0)
+        total_errors += format_stats.get("errors", 0)
+        click.echo(
+            f"   {format_code}: +{format_stats['added']} "
+            f"-{format_stats['removed']} "
+            f"={format_stats['unchanged']} "
+            f"errs={format_stats['errors']}"
+        )
+
+    click.echo("")
+    click.echo(f"   Total: +{total_added} -{total_removed} ={total_unchanged} errs={total_errors}")
+
+
 @asynccontextmanager
 async def lifespan(app):
     """Gestionar ciclo de vida de la aplicación."""
     from rules_service.database import init_db, close_db
+    from rules_service.services.cache_service import close_cache
 
     init_db()
     yield
     await close_db()
+    await close_cache()
 
 
 def create_app():
     """Crear aplicación FastAPI."""
     from fastapi import FastAPI
+    from rules_service.api.admin_routes import admin_router
     from rules_service.api.routes import router, health_router
 
     app = FastAPI(
@@ -87,6 +138,7 @@ def create_app():
 
     app.include_router(health_router)
     app.include_router(router)
+    app.include_router(admin_router)
 
     @app.get("/")
     async def root():

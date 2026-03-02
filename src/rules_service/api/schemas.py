@@ -139,3 +139,49 @@ class DeckValidationResponse(BaseModel):
     errors: list[ValidationError] = Field(default_factory=list)
     warnings: list[ValidationError] = Field(default_factory=list)
     stats: DeckValidationStats
+
+
+# === Schemas para Admin ===
+
+
+class AddBanRequest(BaseModel):
+    """Request para agregar una carta prohibida."""
+
+    game_code: str = Field(..., min_length=1, max_length=20)
+    format_code: str = Field(..., min_length=1, max_length=50)
+    canonical_name: str = Field(..., min_length=1, max_length=300)
+    ban_type: str = Field(default="banned", pattern="^(banned|restricted|suspended)$")
+    reason: str | None = None
+    announced_date: date | None = None
+    effective_date: date | None = None
+
+
+class AddBanResponse(BaseModel):
+    """Respuesta al agregar una carta prohibida."""
+
+    id: str
+    game: str
+    format: str
+    canonical_name: str
+    ban_type: str
+    reason: str | None
+    announced_date: date
+    effective_date: date | None
+    created: bool  # True si fue creado, False si ya existía
+
+
+class RemoveBanResponse(BaseModel):
+    """Respuesta al remover una carta prohibida."""
+
+    id: str
+    removed: bool
+    message: str
+
+
+class SyncResponse(BaseModel):
+    """Respuesta de sincronización de bans."""
+
+    game: str
+    status: str  # "success", "error"
+    stats: dict | None = None
+    error: str | None = None
