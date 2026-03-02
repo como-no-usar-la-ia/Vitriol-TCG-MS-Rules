@@ -11,12 +11,15 @@ from rules_service.api.schemas import (
     BannedListResponse,
     CardLegality,
     CardLegalityResponse,
+    DeckValidationRequest,
+    DeckValidationResponse,
     FormatDetailResponse,
     FormatInfo,
     FormatListResponse,
     HealthResponse,
 )
 from rules_service.db.repository import RulesRepository
+from rules_service.services.validator import MTGRuleValidator
 
 logger = logging.getLogger(__name__)
 
@@ -160,3 +163,23 @@ async def get_card_legality(game_code: str, card_name: str, session: DbSessionDe
         game=game_code,
         legalities=legalities,
     )
+
+
+@router.post("/{game_code}/validate-deck", response_model=DeckValidationResponse)
+async def validate_deck(
+    game_code: str,
+    request: DeckValidationRequest,
+    session: DbSessionDep,
+):
+    """Validar un mazo contra las reglas de un formato.
+
+    El request debe incluir:
+    - format_code: código del formato (ej: "standard", "commander")
+    - cards: lista de cartas con canonical_name, quantity, y opcionalmente
+      is_commander, is_sideboard, color_identity, type_line
+
+    Para formatos con commander, especificar el commander con is_commander=True
+    o commander_name en el request.
+    """
+    validator = MTGRuleValidator(session)
+    return await validator.validate(game_code, request)
