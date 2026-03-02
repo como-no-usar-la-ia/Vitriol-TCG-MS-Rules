@@ -1,0 +1,190 @@
+"""Tests para el repository del Rule Engine Service."""
+
+import uuid
+from datetime import date
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from rules_service.db.models import (
+    RuleBannedCard,
+    RuleCardLimit,
+    RuleFormat,
+    RuleGame,
+)
+from rules_service.db.repository import RulesRepository
+
+
+@pytest.fixture
+def repo(mock_session):
+    """Repository con sesión mockeada."""
+    return RulesRepository(mock_session)
+
+
+def _mock_scalar_one_or_none(obj):
+    """Helper para mockear result.scalar_one_or_none()."""
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = obj
+    return result
+
+
+def _mock_scalars_all(items):
+    """Helper para mockear result.scalars().all()."""
+    result = MagicMock()
+    scalars = MagicMock()
+    scalars.all.return_value = items
+    result.scalars.return_value = scalars
+    return result
+
+
+def _mock_scalar_one(value):
+    """Helper para mockear result.scalar_one()."""
+    result = MagicMock()
+    result.scalar_one.return_value = value
+    return result
+
+
+class TestGetGameByCode:
+    """Tests para get_game_by_code."""
+
+    async def test_game_found(self, repo, mock_session, sample_game):
+        mock_session.execute.return_value = _mock_scalar_one_or_none(sample_game)
+        result = await repo.get_game_by_code("mtg")
+        assert result is not None
+        assert result.code == "mtg"
+
+    async def test_game_not_found(self, repo, mock_session):
+        mock_session.execute.return_value = _mock_scalar_one_or_none(None)
+        result = await repo.get_game_by_code("unknown")
+        assert result is None
+
+    async def test_code_lowercased(self, repo, mock_session, sample_game):
+        mock_session.execute.return_value = _mock_scalar_one_or_none(sample_game)
+        await repo.get_game_by_code("MTG")
+        mock_session.execute.assert_called_once()
+
+
+class TestGetFormatsByGame:
+    """Tests para get_formats_by_game."""
+
+    async def test_formats_found(self, repo, mock_session, sample_format):
+        mock_session.execute.return_value = _mock_scalars_all([sample_format])
+        result = await repo.get_formats_by_game(sample_format.game_id)
+        assert len(result) == 1
+        assert result[0].code == "standard"
+
+    async def test_no_formats(self, repo, mock_session):
+        mock_session.execute.return_value = _mock_scalars_all([])
+        result = await repo.get_formats_by_game(uuid.uuid4())
+        assert len(result) == 0
+
+
+class TestGetFormatByCode:
+    """Tests para get_format_by_code."""
+
+    async def test_format_found(self, repo, mock_session, sample_format):
+        mock_session.execute.return_value = _mock_scalar_one_or_none(sample_format)
+        result = await repo.get_format_by_code(sample_format.game_id, "standard")
+        assert result is not None
+        assert result.code == "standard"
+
+    async def test_format_not_found(self, repo, mock_session):
+        mock_session.execute.return_value = _mock_scalar_one_or_none(None)
+        result = await repo.get_format_by_code(uuid.uuid4(), "unknown")
+        assert result is None
+
+
+class TestGetBannedCards:
+    """Tests para get_banned_cards."""
+
+    async def test_banned_cards_found(self, repo, mock_session, sample_banned_card):
+        mock_session.execute.return_value = _mock_scalars_all([sample_banned_card])
+        result = await repo.get_banned_cards(sample_banned_card.format_id)
+        assert len(result) == 1
+        assert result[0].canonical_name == "The One Ring"
+
+    async def test_no_banned_cards(self, repo, mock_session):
+        mock_session.execute.return_value = _mock_scalars_all([])
+        result = await repo.get_banned_cards(uuid.uuid4())
+        assert len(result) == 0
+
+
+class TestGetBannedCount:
+    """Tests para get_banned_count."""
+
+    async def test_count(self, repo, mock_session):
+        mock_session.execute.return_value = _mock_scalar_one(5)
+        result = await repo.get_banned_count(uuid.uuid4())
+        assert result == 5
+
+    async def test_zero_count(self, repo, mock_session):
+        mock_session.execute.return_value = _mock_scalar_one(0)
+        result = await repo.get_banned_count(uuid.uuid4())
+        assert result == 0
+
+
+class TestIsCardBanned:
+    """Tests para is_card_banned."""
+
+    async def test_card_is_banned(self, repo, mock_session, sample_banned_card):
+        mock_session.execute.return_value = _mock_scalar_one_or_none(sample_banned_card)
+        result = await repo.is_card_banned(
+            sample_banned_card.format_id, "The One Ring"
+        )
+        assert result is not None
+        assert result.ban_type == "banned"
+
+    async def test_card_is_not_banned(self, repo, mock_session):
+        mock_session.execute.return_value = _mock_scalar_one_or_none(None)
+        result = await repo.is_card_banned(uuid.uuid4(), "Lightning Bolt")
+        assert result is None
+
+
+class TestGetCardLimit:
+    """Tests para get_card_limit."""
+
+    async def test_limit_found(self, repo, mock_session, sample_card_limit):
+        mock_session.execute.return_value = _mock_scalar_one_or_none(sample_card_limit)
+        result = await repo.get_card_limit(
+            sample_card_limit.format_id, "Seven Dwarves"
+        )
+        assert result is not None
+        assert result.max_copies == 7
+
+    async def test_no_limit(self, repo, mock_session):
+        mock_session.execute.return_value = _mock_scalar_one_or_none(None)
+        result = await repo.get_card_limit(uuid.uuid4(), "Lightning Bolt")
+        assert result is None
+
+
+class TestGetCardLegality:
+    """Tests para get_card_legality."""
+
+    async def test_legal_in_all_formats(self, repo, mock_session, sample_format):
+        # Primero: get_formats_by_game retorna un formato
+        mock_session.execute.side_effect = [
+            _mock_scalars_all([sample_format]),
+            # Segundo: is_card_banned retorna None (no prohibida)
+            _mock_scalar_one_or_none(None),
+        ]
+        result = await repo.get_card_legality(sample_format.game_id, "Lightning Bolt")
+        assert len(result) == 1
+        assert result[0]["status"] == "legal"
+        assert result[0]["format_code"] == "standard"
+
+    async def test_banned_in_format(self, repo, mock_session, sample_format, sample_banned_card):
+        mock_session.execute.side_effect = [
+            _mock_scalars_all([sample_format]),
+            _mock_scalar_one_or_none(sample_banned_card),
+        ]
+        result = await repo.get_card_legality(sample_format.game_id, "The One Ring")
+        assert len(result) == 1
+        assert result[0]["status"] == "banned"
+        assert result[0]["ban_reason"] == "Too dominant in midrange decks"
+
+    async def test_no_formats(self, repo, mock_session):
+        mock_session.execute.side_effect = [
+            _mock_scalars_all([]),
+        ]
+        result = await repo.get_card_legality(uuid.uuid4(), "Any Card")
+        assert len(result) == 0

@@ -1,0 +1,162 @@
+"""Endpoints HTTP para Rule Engine Service."""
+
+import logging
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, HTTPException, status
+
+from rules_service.api.dependencies import DbSessionDep
+from rules_service.api.schemas import (
+    BannedCard,
+    BannedListResponse,
+    CardLegality,
+    CardLegalityResponse,
+    FormatDetailResponse,
+    FormatInfo,
+    FormatListResponse,
+    HealthResponse,
+)
+from rules_service.db.repository import RulesRepository
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/rules", tags=["Rules"])
+health_router = APIRouter(tags=["Health"])
+
+
+@health_router.get("/health", response_model=HealthResponse)
+async def health_check():
+    """Health check del servicio."""
+    return HealthResponse(timestamp=datetime.now(timezone.utc))
+
+
+@router.get("/{game_code}/formats", response_model=FormatListResponse)
+async def list_formats(game_code: str, session: DbSessionDep):
+    """Listar formatos de un juego."""
+    repo = RulesRepository(session)
+    game = await repo.get_game_by_code(game_code)
+    if not game:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Juego '{game_code}' no encontrado",
+        )
+
+    formats = await repo.get_formats_by_game(game.id)
+    format_list = []
+    for fmt in formats:
+        banned_count = await repo.get_banned_count(fmt.id)
+        format_list.append(
+            FormatInfo(
+                code=fmt.code,
+                name=fmt.name,
+                description=fmt.description,
+                min_cards=fmt.min_cards,
+                max_cards=fmt.max_cards,
+                max_copies=fmt.max_copies,
+                is_singleton=fmt.is_singleton,
+                banned_count=banned_count,
+            )
+        )
+
+    return FormatListResponse(game=game_code, formats=format_list)
+
+
+@router.get("/{game_code}/formats/{format_code}", response_model=FormatDetailResponse)
+async def get_format_detail(game_code: str, format_code: str, session: DbSessionDep):
+    """Obtener detalle de un formato."""
+    repo = RulesRepository(session)
+    game = await repo.get_game_by_code(game_code)
+    if not game:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Juego '{game_code}' no encontrado",
+        )
+
+    fmt = await repo.get_format_by_code(game.id, format_code)
+    if not fmt:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Formato '{format_code}' no encontrado en '{game_code}'",
+        )
+
+    banned_count = await repo.get_banned_count(fmt.id)
+    return FormatDetailResponse(
+        code=fmt.code,
+        name=fmt.name,
+        description=fmt.description,
+        min_cards=fmt.min_cards,
+        max_cards=fmt.max_cards,
+        max_copies=fmt.max_copies,
+        is_singleton=fmt.is_singleton,
+        is_active=fmt.is_active,
+        banned_count=banned_count,
+        legal_sets=fmt.legal_sets,
+        banned_date_cutoff=fmt.banned_date_cutoff,
+    )
+
+
+@router.get("/{game_code}/banned/{format_code}", response_model=BannedListResponse)
+async def list_banned_cards(game_code: str, format_code: str, session: DbSessionDep):
+    """Listar cartas prohibidas de un formato."""
+    repo = RulesRepository(session)
+    game = await repo.get_game_by_code(game_code)
+    if not game:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Juego '{game_code}' no encontrado",
+        )
+
+    fmt = await repo.get_format_by_code(game.id, format_code)
+    if not fmt:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Formato '{format_code}' no encontrado en '{game_code}'",
+        )
+
+    banned = await repo.get_banned_cards(fmt.id)
+    banned_list = [
+        BannedCard(
+            canonical_name=b.canonical_name,
+            ban_type=b.ban_type,
+            reason=b.reason,
+            announced_date=b.announced_date,
+            effective_date=b.effective_date,
+        )
+        for b in banned
+    ]
+
+    return BannedListResponse(
+        game=game_code,
+        format=format_code,
+        banned=banned_list,
+        total=len(banned_list),
+    )
+
+
+@router.get("/{game_code}/legality/{card_name}", response_model=CardLegalityResponse)
+async def get_card_legality(game_code: str, card_name: str, session: DbSessionDep):
+    """Obtener legalidad de una carta en todos los formatos de un juego."""
+    repo = RulesRepository(session)
+    game = await repo.get_game_by_code(game_code)
+    if not game:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Juego '{game_code}' no encontrado",
+        )
+
+    legalities_data = await repo.get_card_legality(game.id, card_name)
+    legalities = [
+        CardLegality(
+            format_code=leg["format_code"],
+            format_name=leg["format_name"],
+            status=leg["status"],
+            ban_reason=leg["ban_reason"],
+        )
+        for leg in legalities_data
+    ]
+
+    return CardLegalityResponse(
+        card_name=card_name,
+        game=game_code,
+        legalities=legalities,
+    )
