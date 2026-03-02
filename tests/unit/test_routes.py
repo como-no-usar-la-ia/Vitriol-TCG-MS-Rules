@@ -8,6 +8,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
+from rules_service.api.schemas import DeckCard
 from rules_service.db.models import (
     RuleBannedCard,
     RuleFormat,
@@ -309,3 +310,194 @@ class TestGetCardLegality:
             response = await client.get("/rules/unknown/legality/Any Card")
 
         assert response.status_code == 404
+
+
+class TestValidateDeck:
+    """Tests para POST /rules/{game_code}/validate-deck."""
+
+    async def test_validate_deck_success(self, client):
+        game = make_game()
+        fmt = make_format(game.id, min_cards=60)
+
+        with patch("rules_service.api.routes.MTGRuleValidator") as MockValidator:
+            validator = MockValidator.return_value
+            validator.validate = AsyncMock(return_value={
+                "valid": True,
+                "format": "standard",
+                "game": "mtg",
+                "errors": [],
+                "warnings": [],
+                "stats": {
+                    "total_cards": 60,
+                    "unique_cards": 3,
+                    "main_deck_cards": 60,
+                    "sideboard_cards": 0,
+                    "commander": None,
+                },
+            })
+
+            response = await client.post(
+                "/rules/mtg/validate-deck",
+                json={
+                    "format_code": "standard",
+                    "cards": [
+                        {"canonical_name": "Lightning Bolt", "quantity": 4},
+                        {"canonical_name": "Mountain", "quantity": 56},
+                    ],
+                },
+            )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["valid"] is True
+        assert data["format"] == "standard"
+        assert data["stats"]["total_cards"] == 60
+
+    async def test_validate_deck_with_errors(self, client):
+        game = make_game()
+
+        with patch("rules_service.api.routes.MTGRuleValidator") as MockValidator:
+            validator = MockValidator.return_value
+            validator.validate = AsyncMock(return_value={
+                "valid": False,
+                "format": "modern",
+                "game": "mtg",
+                "errors": [
+                    {
+                        "code": "BANNED_CARD",
+                        "card_name": "Deathrite Shaman",
+                        "message": "'Deathrite Shaman' está prohibida en Modern",
+                        "severity": "error",
+                        "details": {"format": "Modern"},
+                    }
+                ],
+                "warnings": [],
+                "stats": {
+                    "total_cards": 30,
+                    "unique_cards": 3,
+                    "main_deck_cards": 30,
+                    "sideboard_cards": 0,
+                    "commander": None,
+                },
+            })
+
+            response = await client.post(
+                "/rules/mtg/validate-deck",
+                json={
+                    "format_code": "modern",
+                    "cards": [
+                        {"canonical_name": "Deathrite Shaman", "quantity": 1},
+                        {"canonical_name": "Mountain", "quantity": 29},
+                    ],
+                },
+            )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["valid"] is False
+        assert len(data["errors"]) == 1
+        assert data["errors"][0]["code"] == "BANNED_CARD"
+
+    async def test_validate_deck_commander(self, client):
+        game = make_game()
+
+        with patch("rules_service.api.routes.MTGRuleValidator") as MockValidator:
+            validator = MockValidator.return_value
+            validator.validate = AsyncMock(return_value={
+                "valid": True,
+                "format": "commander",
+                "game": "mtg",
+                "errors": [],
+                "warnings": [],
+                "stats": {
+                    "total_cards": 100,
+                    "unique_cards": 100,
+                    "main_deck_cards": 100,
+                    "sideboard_cards": 0,
+                    "commander": "Krenko, Mob Boss",
+                },
+            })
+
+            response = await client.post(
+                "/rules/mtg/validate-deck",
+                json={
+                    "format_code": "commander",
+                    "cards": [
+                        {
+                            "canonical_name": "Krenko, Mob Boss",
+                            "quantity": 1,
+                            "is_commander": True,
+                            "color_identity": ["R"],
+                            "type_line": "Legendary Creature — Goblin Rogue",
+                        },
+                        {"canonical_name": "Mountain", "quantity": 99, "color_identity": []},
+                    ],
+                },
+            )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["valid"] is True
+        assert data["stats"]["commander"] == "Krenko, Mob Boss"
+
+    async def test_validate_deck_invalid_request(self, client):
+        """Request sin cartas devuelve error de validación."""
+        response = await client.post(
+            "/rules/mtg/validate-deck",
+            json={
+                "format_code": "standard",
+                "cards": [],  # Empty cards list
+            },
+        )
+
+        assert response.status_code == 422  # Validation error
+
+    async def test_validate_deck_missing_format(self, client):
+        """Request sin formato devuelve error de validación."""
+        response = await client.post(
+            "/rules/mtg/validate-deck",
+            json={
+                "cards": [{"canonical_name": "Lightning Bolt", "quantity": 4}],
+            },
+        )
+
+        assert response.status_code == 422  # Validation error
+
+    async def test_validate_deck_with_sideboard(self, client):
+        game = make_game()
+
+        with patch("rules_service.api.routes.MTGRuleValidator") as MockValidator:
+            validator = MockValidator.return_value
+            validator.validate = AsyncMock(return_value={
+                "valid": True,
+                "format": "standard",
+                "game": "mtg",
+                "errors": [],
+                "warnings": [],
+                "stats": {
+                    "total_cards": 75,
+                    "unique_cards": 8,
+                    "main_deck_cards": 60,
+                    "sideboard_cards": 15,
+                    "commander": None,
+                },
+            })
+
+            response = await client.post(
+                "/rules/mtg/validate-deck",
+                json={
+                    "format_code": "standard",
+                    "cards": [
+                        {"canonical_name": "Lightning Bolt", "quantity": 4},
+                        {"canonical_name": "Mountain", "quantity": 56},
+                        {"canonical_name": "Shatter", "quantity": 4, "is_sideboard": True},
+                        {"canonical_name": "Disenchant", "quantity": 4, "is_sideboard": True},
+                        {"canonical_name": "Pyroblast", "quantity": 3, "is_sideboard": True},
+                        {"canonical_name": "Red Elemental Blast", "quantity": 4, "is_sideboard": True},
+                    ],
+                },
+            )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["stats"]["sideboard_cards"] == 15
