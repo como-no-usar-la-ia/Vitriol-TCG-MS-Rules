@@ -37,6 +37,8 @@ async def health_check():
 async def list_formats(game_code: str, session: DbSessionDep):
     """Listar formatos de un juego."""
     repo = RulesRepository(session)
+
+    # Verificar que el juego existe
     game = await repo.get_game_by_code(game_code)
     if not game:
         raise HTTPException(
@@ -44,14 +46,15 @@ async def list_formats(game_code: str, session: DbSessionDep):
             detail=f"Juego '{game_code}' no encontrado",
         )
 
-    formats = await repo.get_formats_by_game(game.id)
+    formats = await repo.get_formats_by_game_code(game_code)
     format_list = []
     for fmt in formats:
         banned_count = await repo.get_banned_count(fmt.id)
+        # Acceder a atributos de game_format (poblados por el JOIN)
         format_list.append(
             FormatInfo(
-                code=fmt.code,
-                name=fmt.name,
+                code=fmt._gf_code,
+                name=fmt._gf_name,
                 description=fmt.description,
                 min_cards=fmt.min_cards,
                 max_cards=fmt.max_cards,
@@ -68,6 +71,8 @@ async def list_formats(game_code: str, session: DbSessionDep):
 async def get_format_detail(game_code: str, format_code: str, session: DbSessionDep):
     """Obtener detalle de un formato."""
     repo = RulesRepository(session)
+
+    # Verificar que el juego existe
     game = await repo.get_game_by_code(game_code)
     if not game:
         raise HTTPException(
@@ -75,7 +80,7 @@ async def get_format_detail(game_code: str, format_code: str, session: DbSession
             detail=f"Juego '{game_code}' no encontrado",
         )
 
-    fmt = await repo.get_format_by_code(game.id, format_code)
+    fmt = await repo.get_format_by_code(game_code, format_code)
     if not fmt:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -83,15 +88,16 @@ async def get_format_detail(game_code: str, format_code: str, session: DbSession
         )
 
     banned_count = await repo.get_banned_count(fmt.id)
+    # Acceder a atributos de game_format (poblados por el JOIN)
     return FormatDetailResponse(
-        code=fmt.code,
-        name=fmt.name,
+        code=fmt._gf_code,
+        name=fmt._gf_name,
         description=fmt.description,
         min_cards=fmt.min_cards,
         max_cards=fmt.max_cards,
         max_copies=fmt.max_copies,
         is_singleton=fmt.is_singleton,
-        is_active=fmt.is_active,
+        is_active=fmt._gf_is_active,
         banned_count=banned_count,
         legal_sets=fmt.legal_sets,
         banned_date_cutoff=fmt.banned_date_cutoff,
@@ -102,6 +108,8 @@ async def get_format_detail(game_code: str, format_code: str, session: DbSession
 async def list_banned_cards(game_code: str, format_code: str, session: DbSessionDep):
     """Listar cartas prohibidas de un formato."""
     repo = RulesRepository(session)
+
+    # Verificar que el juego existe
     game = await repo.get_game_by_code(game_code)
     if not game:
         raise HTTPException(
@@ -109,7 +117,7 @@ async def list_banned_cards(game_code: str, format_code: str, session: DbSession
             detail=f"Juego '{game_code}' no encontrado",
         )
 
-    fmt = await repo.get_format_by_code(game.id, format_code)
+    fmt = await repo.get_format_by_code(game_code, format_code)
     if not fmt:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -140,6 +148,8 @@ async def list_banned_cards(game_code: str, format_code: str, session: DbSession
 async def get_card_legality(game_code: str, card_name: str, session: DbSessionDep):
     """Obtener legalidad de una carta en todos los formatos de un juego."""
     repo = RulesRepository(session)
+
+    # Verificar que el juego existe
     game = await repo.get_game_by_code(game_code)
     if not game:
         raise HTTPException(
@@ -147,7 +157,7 @@ async def get_card_legality(game_code: str, card_name: str, session: DbSessionDe
             detail=f"Juego '{game_code}' no encontrado",
         )
 
-    legalities_data = await repo.get_card_legality(game.id, card_name)
+    legalities_data = await repo.get_card_legality(game_code, card_name)
     legalities = [
         CardLegality(
             format_code=leg["format_code"],

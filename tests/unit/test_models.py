@@ -40,28 +40,45 @@ class TestRuleFormatModel:
         assert RuleFormat.__tablename__ == "rule_format"
 
     def test_columns_exist(self):
+        """Verifica que las columnas correctas existen.
+
+        Nota: code, name, is_active están en game_format via FK.
+        rule_format solo tiene campos específicos de validación.
+        """
         columns = {c.name for c in RuleFormat.__table__.columns}
         expected = {
-            "id", "game_id", "code", "name", "description",
+            "id", "game_format_id", "description",
             "min_cards", "max_cards", "max_copies", "is_singleton",
-            "is_active", "legal_sets", "banned_date_cutoff",
+            "legal_sets", "banned_date_cutoff",
         }
         assert expected.issubset(columns)
+        # Verificar que las columnas eliminadas NO existen
+        assert "game_id" not in columns
+        assert "code" not in columns
+        assert "name" not in columns
+        assert "is_active" not in columns
 
-    def test_unique_constraint_game_code(self):
+    def test_unique_constraint_game_format(self):
+        """Constraint UNIQUE en game_format_id."""
         constraint_names = [
             c.name for c in RuleFormat.__table__.constraints
             if hasattr(c, "name") and c.name
         ]
-        assert "uq_rule_format_game_code" in constraint_names
+        assert "uq_rule_format_game_format" in constraint_names
 
-    def test_game_id_not_nullable(self):
-        col = RuleFormat.__table__.columns["game_id"]
+    def test_game_format_id_not_nullable(self):
+        """game_format_id es NOT NULL."""
+        col = RuleFormat.__table__.columns["game_format_id"]
         assert col.nullable is False
 
     def test_min_cards_not_nullable(self):
         col = RuleFormat.__table__.columns["min_cards"]
         assert col.nullable is False
+
+    def test_index_on_game_format_id(self):
+        """Índice en game_format_id para JOINs eficientes."""
+        index_names = {idx.name for idx in RuleFormat.__table__.indexes}
+        assert "idx_rule_format_game_format" in index_names
 
 
 class TestRuleFormatConstraintModel:

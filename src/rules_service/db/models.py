@@ -2,11 +2,17 @@
 
 Tablas:
 - rule_game: Juegos soportados (mtg, pokemon, yugioh, lairen)
-- rule_format: Formatos de juego (standard, modern, commander)
+- rule_format: Extensión de game_format con reglas de validación
 - rule_format_constraint: Restricciones específicas por formato
 - rule_banned_card: Cartas prohibidas/restringidas por formato
 - rule_card_limit: Límites especiales de copias por carta
+
+Nota: rule_format tiene FK hacia game_format (mtcg-common) que es el
+source of truth para code, name, is_active. Esto evita duplicación
+de datos y permite que BFF/Flutter consulten game_format directamente.
 """
+
+from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
@@ -30,7 +36,11 @@ from rules_service.database import Base
 
 
 class RuleGame(Base):
-    """Juegos soportados por el Rule Engine."""
+    """Juegos soportados por el Rule Engine.
+
+    Nota: Esta tabla está sincronizada con game (mtcg-common) via code.
+    El seed se encarga de mantener consistencia entre ambas.
+    """
 
     __tablename__ = "rule_game"
 
@@ -41,36 +51,43 @@ class RuleGame(Base):
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
 
-    formats: Mapped[list["RuleFormat"]] = relationship(back_populates="game")
-
 
 class RuleFormat(Base):
-    """Formatos de juego (Standard, Modern, Commander, etc.)."""
+    """Extensión de game_format con reglas de validación.
+
+    code, name, is_active vienen de game_format via FK.
+    Esta tabla solo contiene los campos específicos de validación.
+    """
 
     __tablename__ = "rule_format"
     __table_args__ = (
-        UniqueConstraint("game_id", "code", name="uq_rule_format_game_code"),
-        Index("idx_format_game", "game_id"),
+        UniqueConstraint("game_format_id", name="uq_rule_format_game_format"),
+        Index("idx_rule_format_game_format", "game_format_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    game_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("rule_game.id"), nullable=False
+
+    # FK hacia game_format (source of truth para code, name, is_active)
+    game_format_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("game_format.id", ondelete="CASCADE"),
+        nullable=False,
     )
-    code: Mapped[str] = mapped_column(String(50), nullable=False)
-    name: Mapped[str] = mapped_column(String(100), nullable=False)
+
+    # Campos específicos de validación (NO duplicados)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     min_cards: Mapped[int] = mapped_column(Integer, nullable=False)
     max_cards: Mapped[int | None] = mapped_column(Integer, nullable=True)
     max_copies: Mapped[int] = mapped_column(Integer, default=4)
     is_singleton: Mapped[bool] = mapped_column(Boolean, default=False)
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     legal_sets: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     banned_date_cutoff: Mapped[date | None] = mapped_column(Date, nullable=True)
 
-    game: Mapped["RuleGame"] = relationship(back_populates="formats")
+    # Relationships
+    # game_format está en mtcg-common con otro Base, usamos relationship con viewonly
+    # y accedemos via query con JOIN explícito en el repository
     constraints: Mapped[list["RuleFormatConstraint"]] = relationship(
         back_populates="format"
     )

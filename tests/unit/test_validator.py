@@ -22,18 +22,34 @@ def make_game(code="mtg", name="Magic: The Gathering"):
     return game
 
 
-def make_format(game_id, code="standard", name="Standard", **kwargs):
-    """Crear formato mock."""
+def make_game_format(code="standard", name="Standard", is_active=True):
+    """Crear mock de GameFormat (mtcg-common)."""
+    gf = MagicMock()
+    gf.id = uuid.UUID("00000000-0000-0000-0000-00000000000f")
+    gf.code = code
+    gf.name = name
+    gf.is_active = is_active
+    return gf
+
+
+def make_format(code="standard", name="Standard", **kwargs):
+    """Crear formato mock con atributos de game_format.
+
+    Los atributos _gf_* simulan los datos que el repository agrega
+    dinámicamente después del JOIN con game_format.
+    """
     fmt = MagicMock()
     fmt.id = uuid.UUID("00000000-0000-0000-0000-000000000010")
-    fmt.game_id = game_id
-    fmt.code = code
-    fmt.name = name
+    fmt.game_format_id = uuid.UUID("00000000-0000-0000-0000-00000000000f")
+    # Atributos de game_format (poblados por JOIN en el repository)
+    fmt._gf_code = code
+    fmt._gf_name = name
+    fmt._gf_is_active = True
+    # Campos propios de rule_format
     fmt.min_cards = kwargs.get("min_cards", 60)
     fmt.max_cards = kwargs.get("max_cards", None)
     fmt.max_copies = kwargs.get("max_copies", 4)
     fmt.is_singleton = kwargs.get("is_singleton", False)
-    fmt.is_active = True
     return fmt
 
 
@@ -87,7 +103,7 @@ class TestDeckSize:
     async def test_deck_too_small(self):
         """Mazo con menos cartas que el mínimo."""
         game = make_game()
-        fmt = make_format(game.id, min_cards=60)
+        fmt = make_format( min_cards=60)
 
         mock_session = AsyncMock()
 
@@ -117,7 +133,7 @@ class TestDeckSize:
     async def test_deck_too_large_commander(self):
         """Mazo Commander con más de 99 cartas."""
         game = make_game()
-        fmt = make_format(game.id, code="commander", min_cards=100, max_cards=100, is_singleton=True)
+        fmt = make_format( code="commander", min_cards=100, max_cards=100, is_singleton=True)
 
         mock_session = AsyncMock()
 
@@ -152,7 +168,7 @@ class TestDeckSize:
     async def test_deck_exact_size(self):
         """Mazo con exactamente el mínimo de cartas."""
         game = make_game()
-        fmt = make_format(game.id, min_cards=60)
+        fmt = make_format( min_cards=60)
 
         mock_session = AsyncMock()
 
@@ -189,7 +205,7 @@ class TestBannedCards:
     async def test_banned_card_error(self):
         """Carta baneada genera error."""
         game = make_game()
-        fmt = make_format(game.id)
+        fmt = make_format()
 
         mock_session = AsyncMock()
 
@@ -219,7 +235,7 @@ class TestBannedCards:
     async def test_multiple_banned_cards(self):
         """Múltiples cartas baneadas generan múltiples errores."""
         game = make_game()
-        fmt = make_format(game.id)
+        fmt = make_format()
 
         mock_session = AsyncMock()
 
@@ -259,7 +275,7 @@ class TestCardCopies:
     async def test_too_many_copies(self):
         """Más de 4 copias de una carta genera error."""
         game = make_game()
-        fmt = make_format(game.id, max_copies=4)
+        fmt = make_format( max_copies=4)
 
         mock_session = AsyncMock()
 
@@ -289,7 +305,7 @@ class TestCardCopies:
     async def test_basic_land_exempt(self):
         """Tierras básicas exentas del límite de copias."""
         game = make_game()
-        fmt = make_format(game.id, max_copies=4)
+        fmt = make_format( max_copies=4)
 
         mock_session = AsyncMock()
 
@@ -321,7 +337,7 @@ class TestCardCopies:
     async def test_card_limit_override(self):
         """Límite especial de carta (Seven Dwarves = 7)."""
         game = make_game()
-        fmt = make_format(game.id, max_copies=4)
+        fmt = make_format( max_copies=4)
 
         mock_session = AsyncMock()
 
@@ -358,7 +374,7 @@ class TestSingleton:
     async def test_singleton_violation(self):
         """Más de 1 copia en formato singleton genera error."""
         game = make_game()
-        fmt = make_format(game.id, code="commander", min_cards=100, max_cards=100, is_singleton=True, max_copies=1)
+        fmt = make_format( code="commander", min_cards=100, max_cards=100, is_singleton=True, max_copies=1)
 
         mock_session = AsyncMock()
 
@@ -385,13 +401,14 @@ class TestSingleton:
             request = DeckValidationRequest(format_code="commander", cards=cards)
             result = await validator.validate("mtg", request)
 
-        assert any(e.code == "SINGLETON_VIOLATION" for e in result.errors)
+        singleton_errors = [e for e in result.errors if e.code == "SINGLETON_VIOLATION"]
+        assert len(singleton_errors) == 1  # exactamente 1, no 2 (bug de doble error corregido)
 
     @pytest.mark.asyncio
     async def test_singleton_basic_land_exempt(self):
         """Tierras básicas exentas de singleton."""
         game = make_game()
-        fmt = make_format(game.id, code="commander", min_cards=100, max_cards=100, is_singleton=True, max_copies=1)
+        fmt = make_format( code="commander", min_cards=100, max_cards=100, is_singleton=True, max_copies=1)
 
         mock_session = AsyncMock()
 
@@ -432,7 +449,7 @@ class TestColorIdentity:
     async def test_color_identity_ok(self):
         """Carta dentro de identidad del commander."""
         game = make_game()
-        fmt = make_format(game.id, code="commander", min_cards=100, max_cards=100, is_singleton=True)
+        fmt = make_format( code="commander", min_cards=100, max_cards=100, is_singleton=True)
 
         mock_session = AsyncMock()
 
@@ -469,7 +486,7 @@ class TestColorIdentity:
     async def test_color_identity_violation(self):
         """Carta fuera de identidad del commander."""
         game = make_game()
-        fmt = make_format(game.id, code="commander", min_cards=100, max_cards=100, is_singleton=True)
+        fmt = make_format( code="commander", min_cards=100, max_cards=100, is_singleton=True)
 
         mock_session = AsyncMock()
 
@@ -504,7 +521,7 @@ class TestColorIdentity:
     async def test_color_identity_colorless_allowed(self):
         """Cartas incoloras permitidas con cualquier commander."""
         game = make_game()
-        fmt = make_format(game.id, code="commander", min_cards=100, max_cards=100, is_singleton=True)
+        fmt = make_format( code="commander", min_cards=100, max_cards=100, is_singleton=True)
 
         mock_session = AsyncMock()
 
@@ -546,7 +563,7 @@ class TestCommander:
     async def test_missing_commander(self):
         """Falta commander en formato que lo requiere."""
         game = make_game()
-        fmt = make_format(game.id, code="commander", min_cards=100, max_cards=100, is_singleton=True)
+        fmt = make_format( code="commander", min_cards=100, max_cards=100, is_singleton=True)
 
         mock_session = AsyncMock()
 
@@ -575,7 +592,7 @@ class TestCommander:
     async def test_invalid_commander_not_legendary_creature(self):
         """Commander no es criatura legendaria."""
         game = make_game()
-        fmt = make_format(game.id, code="commander", min_cards=100, max_cards=100, is_singleton=True)
+        fmt = make_format( code="commander", min_cards=100, max_cards=100, is_singleton=True)
 
         mock_session = AsyncMock()
 
@@ -615,7 +632,7 @@ class TestValidDeck:
     async def test_valid_standard_deck(self):
         """Mazo Standard válido."""
         game = make_game()
-        fmt = make_format(game.id, min_cards=60, max_copies=4)
+        fmt = make_format( min_cards=60, max_copies=4)
 
         mock_session = AsyncMock()
 
@@ -687,7 +704,7 @@ class TestValidDeck:
     async def test_multiple_errors(self):
         """Mazo con múltiples errores."""
         game = make_game()
-        fmt = make_format(game.id, min_cards=60, max_copies=4)
+        fmt = make_format( min_cards=60, max_copies=4)
 
         mock_session = AsyncMock()
 
@@ -728,7 +745,7 @@ class TestSideboard:
     async def test_sideboard_not_counted_in_main(self):
         """Sideboard no cuenta para tamaño del mazo principal."""
         game = make_game()
-        fmt = make_format(game.id, min_cards=60)
+        fmt = make_format( min_cards=60)
 
         mock_session = AsyncMock()
 
@@ -755,3 +772,122 @@ class TestSideboard:
         assert result.stats.main_deck_cards == 60
         assert result.stats.sideboard_cards == 4
         assert result.stats.total_cards == 64
+
+    @pytest.mark.asyncio
+    async def test_sideboard_too_large(self):
+        """Sideboard con más de 15 cartas genera error."""
+        game = make_game()
+        fmt = make_format(min_cards=60)
+
+        mock_session = AsyncMock()
+
+        with patch("rules_service.services.validator.RulesRepository") as MockRepo:
+            repo = MockRepo.return_value
+            repo.get_game_by_code = AsyncMock(return_value=game)
+            repo.get_format_by_code = AsyncMock(return_value=fmt)
+            repo.get_banned_card_names = AsyncMock(return_value=set())
+            repo.get_restricted_card_names = AsyncMock(return_value=set())
+            repo.get_card_limits_dict = AsyncMock(return_value={})
+            repo.get_format_constraints_dict = AsyncMock(return_value={})
+
+            from rules_service.services.validator import MTGRuleValidator
+            validator = MTGRuleValidator(mock_session)
+
+            cards = [
+                make_card("Lightning Bolt", 4),
+                make_card("Mountain", 56),
+                make_card("Shatter", 16, is_sideboard=True),  # 16 > 15
+            ]
+            request = DeckValidationRequest(format_code="standard", cards=cards)
+            result = await validator.validate("mtg", request)
+
+        assert any(e.code == "SIDEBOARD_TOO_LARGE" for e in result.errors)
+
+    @pytest.mark.asyncio
+    async def test_sideboard_exact_limit_ok(self):
+        """Sideboard con exactamente 15 cartas es válido."""
+        game = make_game()
+        fmt = make_format(min_cards=60)
+
+        mock_session = AsyncMock()
+
+        with patch("rules_service.services.validator.RulesRepository") as MockRepo:
+            repo = MockRepo.return_value
+            repo.get_game_by_code = AsyncMock(return_value=game)
+            repo.get_format_by_code = AsyncMock(return_value=fmt)
+            repo.get_banned_card_names = AsyncMock(return_value=set())
+            repo.get_restricted_card_names = AsyncMock(return_value=set())
+            repo.get_card_limits_dict = AsyncMock(return_value={})
+            repo.get_format_constraints_dict = AsyncMock(return_value={})
+
+            from rules_service.services.validator import MTGRuleValidator
+            validator = MTGRuleValidator(mock_session)
+
+            cards = [
+                make_card("Lightning Bolt", 4),
+                make_card("Mountain", 56),
+                make_card("Shatter", 15, is_sideboard=True),  # exactamente 15
+            ]
+            request = DeckValidationRequest(format_code="standard", cards=cards)
+            result = await validator.validate("mtg", request)
+
+        assert not any(e.code == "SIDEBOARD_TOO_LARGE" for e in result.errors)
+
+    @pytest.mark.asyncio
+    async def test_restricted_card_split_main_sideboard(self):
+        """1 copia en main + 1 en sideboard de carta restringida debe fallar."""
+        game = make_game()
+        fmt = make_format(min_cards=60)
+
+        mock_session = AsyncMock()
+
+        with patch("rules_service.services.validator.RulesRepository") as MockRepo:
+            repo = MockRepo.return_value
+            repo.get_game_by_code = AsyncMock(return_value=game)
+            repo.get_format_by_code = AsyncMock(return_value=fmt)
+            repo.get_banned_card_names = AsyncMock(return_value=set())
+            repo.get_restricted_card_names = AsyncMock(return_value={"Black Lotus"})
+            repo.get_card_limits_dict = AsyncMock(return_value={})
+            repo.get_format_constraints_dict = AsyncMock(return_value={})
+
+            from rules_service.services.validator import MTGRuleValidator
+            validator = MTGRuleValidator(mock_session)
+
+            cards = [
+                make_card("Black Lotus", 1),                          # main
+                make_card("Black Lotus", 1, is_sideboard=True),       # sideboard
+                make_card("Mountain", 58),
+            ]
+            request = DeckValidationRequest(format_code="vintage", cards=cards)
+            result = await validator.validate("mtg", request)
+
+        assert any(e.code == "RESTRICTED_CARD" for e in result.errors)
+
+    @pytest.mark.asyncio
+    async def test_restricted_card_one_copy_ok(self):
+        """1 copia de carta restringida solo en main debe pasar."""
+        game = make_game()
+        fmt = make_format(min_cards=60)
+
+        mock_session = AsyncMock()
+
+        with patch("rules_service.services.validator.RulesRepository") as MockRepo:
+            repo = MockRepo.return_value
+            repo.get_game_by_code = AsyncMock(return_value=game)
+            repo.get_format_by_code = AsyncMock(return_value=fmt)
+            repo.get_banned_card_names = AsyncMock(return_value=set())
+            repo.get_restricted_card_names = AsyncMock(return_value={"Black Lotus"})
+            repo.get_card_limits_dict = AsyncMock(return_value={})
+            repo.get_format_constraints_dict = AsyncMock(return_value={})
+
+            from rules_service.services.validator import MTGRuleValidator
+            validator = MTGRuleValidator(mock_session)
+
+            cards = [
+                make_card("Black Lotus", 1),  # 1 copia solo en main
+                make_card("Mountain", 59),
+            ]
+            request = DeckValidationRequest(format_code="vintage", cards=cards)
+            result = await validator.validate("mtg", request)
+
+        assert not any(e.code == "RESTRICTED_CARD" for e in result.errors)

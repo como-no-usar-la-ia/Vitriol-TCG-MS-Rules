@@ -1,6 +1,7 @@
 """Repository para acceso a datos del Rule Engine Service.
 
 Operaciones de consulta sobre juegos, formatos, cartas prohibidas y límites.
+Los formatos usan JOIN hacia game_format (mtcg-common) para code, name, is_active.
 """
 
 import logging
@@ -9,6 +10,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from mtcg_common.db.catalog import Game, GameFormat
 from rules_service.db.models import (
     RuleBannedCard,
     RuleCardLimit,
@@ -37,28 +39,99 @@ class RulesRepository:
 
     # === Formatos ===
 
-    async def get_formats_by_game(
-        self, game_id: UUID, active_only: bool = True
-    ) -> list[RuleFormat]:
-        """Obtener todos los formatos de un juego."""
-        query = select(RuleFormat).where(RuleFormat.game_id == game_id)
-        if active_only:
-            query = query.where(RuleFormat.is_active.is_(True))
-        query = query.order_by(RuleFormat.name)
-        result = await self.session.execute(query)
-        return list(result.scalars().all())
+    async def get_game_id_by_code(self, code: str) -> UUID | None:
+        """Obtener ID de juego desde tabla game (mtcg-common) por código.
 
-    async def get_format_by_code(
-        self, game_id: UUID, code: str
-    ) -> RuleFormat | None:
-        """Obtener formato por código dentro de un juego."""
+        Args:
+            code: Código del juego (ej: 'mtg', 'lairen')
+
+        Returns:
+            UUID del juego o None si no existe
+        """
         result = await self.session.execute(
-            select(RuleFormat).where(
-                RuleFormat.game_id == game_id,
-                RuleFormat.code == code.lower(),
-            )
+            select(Game.id).where(Game.code == code.lower())
         )
         return result.scalar_one_or_none()
+
+    async def get_formats_by_game_code(
+        self, game_code: str, active_only: bool = True
+    ) -> list[RuleFormat]:
+        """Obtener todos los formatos de un juego con datos de game_format.
+
+        Los datos de game_format (code, name, is_active) se agregan como
+        atributos dinámicos a cada objeto RuleFormat.
+
+        Args:
+            game_code: Código del juego (ej: 'mtg', 'lairen')
+            active_only: Si True, solo retorna formatos activos
+
+        Returns:
+            Lista de RuleFormat con atributos game_format_* poblados
+        """
+        query = (
+            select(
+                RuleFormat,
+                GameFormat.code.label("gf_code"),
+                GameFormat.name.label("gf_name"),
+                GameFormat.is_active.label("gf_is_active"),
+            )
+            .join(GameFormat, RuleFormat.game_format_id == GameFormat.id)
+            .join(Game, GameFormat.game_id == Game.id)
+            .where(Game.code == game_code.lower())
+        )
+        if active_only:
+            query = query.where(GameFormat.is_active.is_(True))
+        query = query.order_by(GameFormat.name)
+        result = await self.session.execute(query)
+
+        formats = []
+        for row in result:
+            fmt = row[0]  # RuleFormat object
+            # Agregar atributos de game_format dinámicamente
+            fmt._gf_code = row.gf_code
+            fmt._gf_name = row.gf_name
+            fmt._gf_is_active = row.gf_is_active
+            formats.append(fmt)
+        return formats
+
+    async def get_format_by_code(
+        self, game_code: str, format_code: str
+    ) -> RuleFormat | None:
+        """Obtener formato por código dentro de un juego.
+
+        Los datos de game_format (code, name, is_active) se agregan como
+        atributos dinámicos al objeto RuleFormat.
+
+        Args:
+            game_code: Código del juego (ej: 'mtg', 'lairen')
+            format_code: Código del formato (ej: 'standard', 'commander')
+
+        Returns:
+            RuleFormat con atributos game_format_* poblados o None si no existe
+        """
+        result = await self.session.execute(
+            select(
+                RuleFormat,
+                GameFormat.code.label("gf_code"),
+                GameFormat.name.label("gf_name"),
+                GameFormat.is_active.label("gf_is_active"),
+            )
+            .join(GameFormat, RuleFormat.game_format_id == GameFormat.id)
+            .join(Game, GameFormat.game_id == Game.id)
+            .where(
+                Game.code == game_code.lower(),
+                GameFormat.code == format_code.lower(),
+            )
+        )
+        row = result.first()
+        if row is None:
+            return None
+        fmt = row[0]  # RuleFormat object
+        # Agregar atributos de game_format dinámicamente
+        fmt._gf_code = row.gf_code
+        fmt._gf_name = row.gf_name
+        fmt._gf_is_active = row.gf_is_active
+        return fmt
 
     # === Cartas prohibidas ===
 
@@ -112,28 +185,34 @@ class RulesRepository:
     # === Legalidad ===
 
     async def get_card_legality(
-        self, game_id: UUID, card_name: str
+        self, game_code: str, card_name: str
     ) -> list[dict]:
         """Obtener legalidad de una carta en todos los formatos de un juego.
 
-        Retorna lista de dicts con format_code, status, ban_reason.
+        Args:
+            game_code: Código del juego (ej: 'mtg', 'lairen')
+            card_name: Nombre canónico de la carta
+
+        Returns:
+            Lista de dicts con format_code, format_name, status, ban_reason
         """
-        formats = await self.get_formats_by_game(game_id)
+        formats = await self.get_formats_by_game_code(game_code)
         legalities = []
 
         for fmt in formats:
             banned = await self.is_card_banned(fmt.id, card_name)
+            # Obtener code y name desde atributos de game_format (poblados por JOIN)
             if banned:
                 legalities.append({
-                    "format_code": fmt.code,
-                    "format_name": fmt.name,
+                    "format_code": fmt._gf_code,
+                    "format_name": fmt._gf_name,
                     "status": banned.ban_type,
                     "ban_reason": banned.reason,
                 })
             else:
                 legalities.append({
-                    "format_code": fmt.code,
-                    "format_name": fmt.name,
+                    "format_code": fmt._gf_code,
+                    "format_name": fmt._gf_name,
                     "status": "legal",
                     "ban_reason": None,
                 })

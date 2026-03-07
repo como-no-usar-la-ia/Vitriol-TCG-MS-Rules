@@ -44,6 +44,18 @@ def _mock_scalar_one(value):
     return result
 
 
+def _mock_first_row(fmt, gf_code, gf_name, gf_is_active):
+    """Helper para mockear result.first() con datos de game_format."""
+    row = MagicMock()
+    row.__getitem__ = lambda self, idx: fmt if idx == 0 else None
+    row.gf_code = gf_code
+    row.gf_name = gf_name
+    row.gf_is_active = gf_is_active
+    # Simular tuple access
+    row.__iter__ = lambda self: iter([fmt])
+    return row
+
+
 class TestGetGameByCode:
     """Tests para get_game_by_code."""
 
@@ -64,33 +76,60 @@ class TestGetGameByCode:
         mock_session.execute.assert_called_once()
 
 
-class TestGetFormatsByGame:
-    """Tests para get_formats_by_game."""
+class TestGetFormatsByGameCode:
+    """Tests para get_formats_by_game_code."""
 
     async def test_formats_found(self, repo, mock_session, sample_format):
-        mock_session.execute.return_value = _mock_scalars_all([sample_format])
-        result = await repo.get_formats_by_game(sample_format.game_id)
-        assert len(result) == 1
-        assert result[0].code == "standard"
+        # Mock para el resultado del JOIN con columnas específicas
+        row = MagicMock()
+        row.__getitem__ = lambda self, idx: sample_format if idx == 0 else None
+        row.gf_code = "standard"
+        row.gf_name = "Standard"
+        row.gf_is_active = True
+
+        result = MagicMock()
+        result.__iter__ = lambda self: iter([row])
+        mock_session.execute.return_value = result
+
+        formats = await repo.get_formats_by_game_code("mtg")
+        assert len(formats) == 1
+        # Verificar que el atributo _gf_* fue agregado
+        assert formats[0]._gf_code == "standard"
 
     async def test_no_formats(self, repo, mock_session):
-        mock_session.execute.return_value = _mock_scalars_all([])
-        result = await repo.get_formats_by_game(uuid.uuid4())
-        assert len(result) == 0
+        result = MagicMock()
+        result.__iter__ = lambda self: iter([])
+        mock_session.execute.return_value = result
+
+        formats = await repo.get_formats_by_game_code("unknown")
+        assert len(formats) == 0
 
 
 class TestGetFormatByCode:
     """Tests para get_format_by_code."""
 
     async def test_format_found(self, repo, mock_session, sample_format):
-        mock_session.execute.return_value = _mock_scalar_one_or_none(sample_format)
-        result = await repo.get_format_by_code(sample_format.game_id, "standard")
+        # Mock para el resultado del JOIN
+        row = MagicMock()
+        row.__getitem__ = lambda self, idx: sample_format if idx == 0 else None
+        row.gf_code = "standard"
+        row.gf_name = "Standard"
+        row.gf_is_active = True
+        row.first.return_value = row
+
+        mock_session.execute.return_value = row
+
+        result = await repo.get_format_by_code("mtg", "standard")
         assert result is not None
-        assert result.code == "standard"
+        # Verificar que el atributo _gf_* fue agregado
+        assert result._gf_code == "standard"
 
     async def test_format_not_found(self, repo, mock_session):
-        mock_session.execute.return_value = _mock_scalar_one_or_none(None)
-        result = await repo.get_format_by_code(uuid.uuid4(), "unknown")
+        result = MagicMock()
+        result.first.return_value = None
+        mock_session.execute.return_value = result
+
+        result = await repo.get_format_by_code("mtg", "unknown")
         assert result is None
 
 
@@ -161,30 +200,53 @@ class TestGetCardLegality:
     """Tests para get_card_legality."""
 
     async def test_legal_in_all_formats(self, repo, mock_session, sample_format):
-        # Primero: get_formats_by_game retorna un formato
-        mock_session.execute.side_effect = [
-            _mock_scalars_all([sample_format]),
-            # Segundo: is_card_banned retorna None (no prohibida)
-            _mock_scalar_one_or_none(None),
-        ]
-        result = await repo.get_card_legality(sample_format.game_id, "Lightning Bolt")
+        # Mock para get_formats_by_game_code
+        row = MagicMock()
+        row.__getitem__ = lambda self, idx: sample_format if idx == 0 else None
+        row.gf_code = "standard"
+        row.gf_name = "Standard"
+        row.gf_is_active = True
+
+        formats_result = MagicMock()
+        formats_result.__iter__ = lambda self: iter([row])
+
+        # Mock para is_card_banned
+        banned_result = MagicMock()
+        banned_result.scalar_one_or_none.return_value = None
+
+        mock_session.execute.side_effect = [formats_result, banned_result]
+
+        result = await repo.get_card_legality("mtg", "Lightning Bolt")
         assert len(result) == 1
         assert result[0]["status"] == "legal"
         assert result[0]["format_code"] == "standard"
 
     async def test_banned_in_format(self, repo, mock_session, sample_format, sample_banned_card):
-        mock_session.execute.side_effect = [
-            _mock_scalars_all([sample_format]),
-            _mock_scalar_one_or_none(sample_banned_card),
-        ]
-        result = await repo.get_card_legality(sample_format.game_id, "The One Ring")
+        # Mock para get_formats_by_game_code
+        row = MagicMock()
+        row.__getitem__ = lambda self, idx: sample_format if idx == 0 else None
+        row.gf_code = "standard"
+        row.gf_name = "Standard"
+        row.gf_is_active = True
+
+        formats_result = MagicMock()
+        formats_result.__iter__ = lambda self: iter([row])
+
+        # Mock para is_card_banned
+        banned_result = MagicMock()
+        banned_result.scalar_one_or_none.return_value = sample_banned_card
+
+        mock_session.execute.side_effect = [formats_result, banned_result]
+
+        result = await repo.get_card_legality("mtg", "The One Ring")
         assert len(result) == 1
         assert result[0]["status"] == "banned"
         assert result[0]["ban_reason"] == "Too dominant in midrange decks"
 
     async def test_no_formats(self, repo, mock_session):
-        mock_session.execute.side_effect = [
-            _mock_scalars_all([]),
-        ]
-        result = await repo.get_card_legality(uuid.uuid4(), "Any Card")
+        result = MagicMock()
+        result.__iter__ = lambda self: iter([])
+        mock_session.execute.return_value = result
+
+        result = await repo.get_card_legality("unknown", "Any Card")
         assert len(result) == 0

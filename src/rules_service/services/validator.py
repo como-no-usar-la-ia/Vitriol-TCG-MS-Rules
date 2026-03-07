@@ -63,7 +63,7 @@ class MTGRuleValidator:
         errors: list[ValidationError] = []
         warnings: list[ValidationError] = []
 
-        # 1. Obtener juego y formato desde DB
+        # 1. Verificar que el juego existe
         game = await self._repo.get_game_by_code(game_code)
         if not game:
             return DeckValidationResponse(
@@ -85,7 +85,8 @@ class MTGRuleValidator:
                 ),
             )
 
-        fmt = await self._repo.get_format_by_code(game.id, request.format_code)
+        # 2. Obtener formato usando game_code
+        fmt = await self._repo.get_format_by_code(game_code, request.format_code)
         if not fmt:
             return DeckValidationResponse(
                 valid=False,
@@ -106,23 +107,55 @@ class MTGRuleValidator:
                 ),
             )
 
-        # 2. Preparar datos
+        # 3. Preparar datos
         main_deck = [c for c in request.cards if not c.is_sideboard]
         sideboard = [c for c in request.cards if c.is_sideboard]
         total_main = sum(c.quantity for c in main_deck)
         total_sideboard = sum(c.quantity for c in sideboard)
 
-        # 3. Obtener datos de reglas desde DB
+        # 4. Obtener datos de reglas desde DB
         banned_names = await self._repo.get_banned_card_names(fmt.id)
         restricted_names = await self._repo.get_restricted_card_names(fmt.id)
         card_limits = await self._repo.get_card_limits_dict(fmt.id)
         constraints = await self._repo.get_format_constraints_dict(fmt.id)
 
-        # 4. Validar tamaño del mazo
+        # Obtener code/name desde atributos de game_format (poblados por JOIN)
+        format_code = fmt._gf_code
+        format_name = fmt._gf_name
+
+        # 5. Validar tamaño del mazo
         size_errors = self._validate_deck_size(total_main, fmt)
         errors.extend(size_errors)
 
-        # 5. Validar cada carta
+        # 5b. Validar tamaño de sideboard
+        max_sideboard = constraints.get("max_sideboard", {}).get("value", 15)
+        if total_sideboard > 0 and total_sideboard > max_sideboard:
+            errors.append(ValidationError(
+                code="SIDEBOARD_TOO_LARGE",
+                message=f"El sideboard tiene {total_sideboard} cartas, el máximo es {max_sideboard}",
+                severity="error",
+                details={"actual": total_sideboard, "maximum": max_sideboard},
+            ))
+
+        # 6. Calcular totales de cartas restringidas (main + sideboard combinados)
+        restricted_totals: dict[str, int] = {}
+        for card in request.cards:
+            if card.canonical_name in restricted_names:
+                restricted_totals[card.canonical_name] = (
+                    restricted_totals.get(card.canonical_name, 0) + card.quantity
+                )
+
+        for name, total in restricted_totals.items():
+            if total > 1:
+                errors.append(ValidationError(
+                    code="RESTRICTED_CARD",
+                    card_name=name,
+                    message=f"'{name}' está restringida a 1 copia en {format_name} (main + sideboard)",
+                    severity="error",
+                    details={"actual": total, "maximum": 1},
+                ))
+
+        # 7. Validar cada carta
         commander = self._find_commander(request.cards, request.commander_name)
 
         for card in request.cards:
@@ -131,19 +164,9 @@ class MTGRuleValidator:
                 errors.append(ValidationError(
                     code="BANNED_CARD",
                     card_name=card.canonical_name,
-                    message=f"'{card.canonical_name}' está prohibida en {fmt.name}",
+                    message=f"'{card.canonical_name}' está prohibida en {format_name}",
                     severity="error",
-                    details={"format": fmt.name},
-                ))
-
-            # Carta restringida (solo si está en sideboard, validar > 1)
-            if card.canonical_name in restricted_names and card.quantity > 1:
-                errors.append(ValidationError(
-                    code="RESTRICTED_CARD",
-                    card_name=card.canonical_name,
-                    message=f"'{card.canonical_name}' está restringida a 1 copia en {fmt.name}",
-                    severity="error",
-                    details={"actual": card.quantity, "maximum": 1},
+                    details={"format": format_name},
                 ))
 
             # Límite de copias
@@ -152,10 +175,7 @@ class MTGRuleValidator:
             )
             errors.extend(copy_errors)
 
-        # 6. Validaciones especiales de Commander
-        if fmt.is_singleton:
-            singleton_errors = self._validate_singleton(main_deck)
-            errors.extend(singleton_errors)
+        # 8. Validaciones especiales de Commander
 
         if constraints.get("color_identity", {}).get("enabled", False):
             color_errors = self._validate_color_identity(
@@ -179,7 +199,7 @@ class MTGRuleValidator:
 
         return DeckValidationResponse(
             valid=len(errors) == 0,
-            format=fmt.code,
+            format=format_code,
             game=game_code,
             errors=errors,
             warnings=warnings,
@@ -260,22 +280,6 @@ class MTGRuleValidator:
 
         return errors
 
-    def _validate_singleton(self, cards: list[DeckCard]) -> list[ValidationError]:
-        """Validar regla singleton para el mazo principal."""
-        errors = []
-
-        for card in cards:
-            if card.quantity > 1 and not is_basic_land(card.canonical_name):
-                errors.append(ValidationError(
-                    code="SINGLETON_VIOLATION",
-                    card_name=card.canonical_name,
-                    message=f"'{card.canonical_name}' tiene {card.quantity} copias, pero el formato singleton permite solo 1",
-                    severity="error",
-                    details={"actual": card.quantity, "maximum": 1},
-                ))
-
-        return errors
-
     def _validate_color_identity(
         self,
         cards: list[DeckCard],
@@ -324,11 +328,12 @@ class MTGRuleValidator:
     ) -> list[ValidationError]:
         """Validar requisitos del commander."""
         errors = []
+        format_name = fmt._gf_name
 
         if commander is None:
             errors.append(ValidationError(
                 code="MISSING_COMMANDER",
-                message=f"{fmt.name} requiere un commander",
+                message=f"{format_name} requiere un commander",
                 severity="error",
             ))
             return errors

@@ -31,6 +31,16 @@ def _make_mock(spec_class, **attrs):
     return obj
 
 
+def _make_game_format_mock(**attrs):
+    """Crear mock de GameFormat (mtcg-common)."""
+    # GameFormat no está en este servicio, creamos un mock genérico
+    mock_gf = MagicMock()
+    mock_gf.name = "GameFormat mock"
+    for key, value in attrs.items():
+        setattr(mock_gf, key, value)
+    return mock_gf
+
+
 # === Objetos de ejemplo ===
 
 
@@ -47,43 +57,73 @@ def sample_game():
 
 
 @pytest.fixture
-def sample_format(sample_game):
-    """Formato de ejemplo (Standard)."""
-    return _make_mock(
-        RuleFormat,
-        id=uuid.UUID("00000000-0000-0000-0000-000000000010"),
-        game_id=sample_game.id,
+def sample_game_format():
+    """GameFormat de ejemplo (Standard) desde mtcg-common."""
+    return _make_game_format_mock(
+        id=uuid.UUID("00000000-0000-0000-0000-00000000000f"),
         code="standard",
         name="Standard",
+        is_active=True,
+    )
+
+
+@pytest.fixture
+def sample_format():
+    """Formato de ejemplo (Standard) con atributos de game_format.
+
+    Los atributos _gf_* simulan los datos que el repository agrega
+    dinámicamente después del JOIN con game_format.
+    """
+    fmt = _make_mock(
+        RuleFormat,
+        id=uuid.UUID("00000000-0000-0000-0000-000000000010"),
+        game_format_id=uuid.UUID("00000000-0000-0000-0000-00000000000f"),
         description="Cartas de los últimos 2 años",
         min_cards=60,
         max_cards=None,
         max_copies=4,
         is_singleton=False,
-        is_active=True,
         legal_sets=None,
         banned_date_cutoff=None,
+    )
+    # Agregar atributos de game_format (poblados por JOIN en el repository)
+    fmt._gf_code = "standard"
+    fmt._gf_name = "Standard"
+    fmt._gf_is_active = True
+    return fmt
+
+
+@pytest.fixture
+def sample_commander_game_format():
+    """GameFormat de Commander desde mtcg-common."""
+    return _make_game_format_mock(
+        id=uuid.UUID("00000000-0000-0000-0000-00000000002f"),
+        code="commander",
+        name="Commander",
+        is_active=True,
     )
 
 
 @pytest.fixture
-def sample_commander_format(sample_game):
-    """Formato Commander de ejemplo."""
-    return _make_mock(
+def sample_commander_format():
+    """Formato Commander de ejemplo con atributos de game_format."""
+    fmt = _make_mock(
         RuleFormat,
         id=uuid.UUID("00000000-0000-0000-0000-000000000020"),
-        game_id=sample_game.id,
-        code="commander",
-        name="Commander",
+        game_format_id=uuid.UUID("00000000-0000-0000-0000-00000000002f"),
         description="Formato multiplayer 100 cartas singleton",
         min_cards=100,
         max_cards=100,
         max_copies=1,
         is_singleton=True,
-        is_active=True,
         legal_sets=None,
         banned_date_cutoff=None,
     )
+    # Agregar atributos de game_format (poblados por JOIN en el repository)
+    fmt._gf_code = "commander"
+    fmt._gf_name = "Commander"
+    fmt._gf_is_active = True
+    return fmt
 
 
 @pytest.fixture

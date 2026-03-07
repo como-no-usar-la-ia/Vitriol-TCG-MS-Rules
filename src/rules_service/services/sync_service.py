@@ -60,7 +60,7 @@ class ScryfallBanSync:
 
         # Process each format's bans
         for format_code, banned_cards in bans_data.items():
-            format_stats = await self._sync_format_bans(game.id, format_code, banned_cards)
+            format_stats = await self._sync_format_bans(game.code, format_code, banned_cards)
             stats[format_code] = format_stats
 
         return stats
@@ -146,14 +146,14 @@ class ScryfallBanSync:
 
     async def _sync_format_bans(
         self,
-        game_id: UUID,
+        game_code: str,
         format_code: str,
         banned_cards: list[dict],
     ) -> dict:
         """Sincronizar bans para un formato específico.
 
         Args:
-            game_id: UUID del juego
+            game_code: Código del juego (ej: 'mtg')
             format_code: Código del formato
             banned_cards: Lista de cartas baneadas desde Scryfall
 
@@ -161,7 +161,7 @@ class ScryfallBanSync:
             Dict con {added, removed, unchanged, errors}
         """
         # Obtener formato
-        fmt = await self.repo.get_format_by_code(game_id, format_code)
+        fmt = await self.repo.get_format_by_code(game_code, format_code)
         if not fmt:
             logger.warning(f"Formato no encontrado: {format_code}")
             return {"added": 0, "removed": 0, "unchanged": 0, "errors": 0, "skipped": True}
