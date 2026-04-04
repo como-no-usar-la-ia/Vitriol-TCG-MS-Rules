@@ -4,19 +4,13 @@ import uuid
 from datetime import date
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-from rules_service.api.schemas import DeckCard
-from rules_service.db.models import (
-    RuleBannedCard,
-    RuleFormat,
-    RuleGame,
-)
+from rules_service.db.models import RuleBannedCard
+from tests.conftest import make_format, make_game
 
-
-# === Helpers para crear objetos mock ===
+# === Helpers locales ===
 
 
 def _mock(spec_class, **attrs):
@@ -24,51 +18,6 @@ def _mock(spec_class, **attrs):
     for key, value in attrs.items():
         setattr(obj, key, value)
     return obj
-
-
-def make_game_format(code="standard", name="Standard", is_active=True):
-    """Crear mock de GameFormat (mtcg-common)."""
-    gf = MagicMock()
-    gf.id = uuid.UUID("00000000-0000-0000-0000-00000000000f")
-    gf.code = code
-    gf.name = name
-    gf.is_active = is_active
-    return gf
-
-
-def make_game(code="mtg", name="Magic: The Gathering"):
-    return _mock(
-        RuleGame,
-        id=uuid.UUID("00000000-0000-0000-0000-000000000001"),
-        code=code,
-        name=name,
-        active=True,
-    )
-
-
-def make_format(code="standard", name="Standard", **kwargs):
-    """Crear mock de RuleFormat con atributos de game_format.
-
-    Los atributos _gf_* simulan los datos que el repository agrega
-    dinámicamente después del JOIN con game_format.
-    """
-    fmt = _mock(
-        RuleFormat,
-        id=uuid.UUID("00000000-0000-0000-0000-000000000010"),
-        game_format_id=uuid.UUID("00000000-0000-0000-0000-00000000000f"),
-        description=kwargs.get("description"),
-        min_cards=kwargs.get("min_cards", 60),
-        max_cards=kwargs.get("max_cards"),
-        max_copies=kwargs.get("max_copies", 4),
-        is_singleton=kwargs.get("is_singleton", False),
-        legal_sets=kwargs.get("legal_sets"),
-        banned_date_cutoff=kwargs.get("banned_date_cutoff"),
-    )
-    # Agregar atributos de game_format (poblados por JOIN en el repository)
-    fmt._gf_code = code
-    fmt._gf_name = name
-    fmt._gf_is_active = kwargs.get("is_active", True)
-    return fmt
 
 
 def make_banned_card(format_id, name="The One Ring", ban_type="banned"):
@@ -144,8 +93,8 @@ class TestListFormats:
         game = make_game()
         fmt = make_format(description="Cartas recientes")
 
-        with patch("rules_service.api.routes.RulesRepository") as MockRepo:
-            repo = MockRepo.return_value
+        with patch("rules_service.api.routes.RulesRepository") as mock_repo_cls:
+            repo = mock_repo_cls.return_value
             repo.get_game_by_code = AsyncMock(return_value=game)
             repo.get_formats_by_game_code = AsyncMock(return_value=[fmt])
             repo.get_banned_count = AsyncMock(return_value=3)
@@ -160,8 +109,8 @@ class TestListFormats:
         assert data["formats"][0]["banned_count"] == 3
 
     async def test_list_formats_game_not_found(self, client):
-        with patch("rules_service.api.routes.RulesRepository") as MockRepo:
-            repo = MockRepo.return_value
+        with patch("rules_service.api.routes.RulesRepository") as mock_repo_cls:
+            repo = mock_repo_cls.return_value
             repo.get_game_by_code = AsyncMock(return_value=None)
 
             response = await client.get("/rules/unknown/formats")
@@ -171,8 +120,8 @@ class TestListFormats:
     async def test_list_formats_empty(self, client):
         game = make_game()
 
-        with patch("rules_service.api.routes.RulesRepository") as MockRepo:
-            repo = MockRepo.return_value
+        with patch("rules_service.api.routes.RulesRepository") as mock_repo_cls:
+            repo = mock_repo_cls.return_value
             repo.get_game_by_code = AsyncMock(return_value=game)
             repo.get_formats_by_game_code = AsyncMock(return_value=[])
 
@@ -189,8 +138,8 @@ class TestGetFormatDetail:
         game = make_game()
         fmt = make_format(description="Standard format")
 
-        with patch("rules_service.api.routes.RulesRepository") as MockRepo:
-            repo = MockRepo.return_value
+        with patch("rules_service.api.routes.RulesRepository") as mock_repo_cls:
+            repo = mock_repo_cls.return_value
             repo.get_game_by_code = AsyncMock(return_value=game)
             repo.get_format_by_code = AsyncMock(return_value=fmt)
             repo.get_banned_count = AsyncMock(return_value=12)
@@ -206,8 +155,8 @@ class TestGetFormatDetail:
     async def test_format_not_found(self, client):
         game = make_game()
 
-        with patch("rules_service.api.routes.RulesRepository") as MockRepo:
-            repo = MockRepo.return_value
+        with patch("rules_service.api.routes.RulesRepository") as mock_repo_cls:
+            repo = mock_repo_cls.return_value
             repo.get_game_by_code = AsyncMock(return_value=game)
             repo.get_format_by_code = AsyncMock(return_value=None)
 
@@ -216,8 +165,8 @@ class TestGetFormatDetail:
         assert response.status_code == 404
 
     async def test_game_not_found_for_format(self, client):
-        with patch("rules_service.api.routes.RulesRepository") as MockRepo:
-            repo = MockRepo.return_value
+        with patch("rules_service.api.routes.RulesRepository") as mock_repo_cls:
+            repo = mock_repo_cls.return_value
             repo.get_game_by_code = AsyncMock(return_value=None)
 
             response = await client.get("/rules/unknown/formats/standard")
@@ -233,8 +182,8 @@ class TestListBannedCards:
         fmt = make_format()
         banned = make_banned_card(fmt.id)
 
-        with patch("rules_service.api.routes.RulesRepository") as MockRepo:
-            repo = MockRepo.return_value
+        with patch("rules_service.api.routes.RulesRepository") as mock_repo_cls:
+            repo = mock_repo_cls.return_value
             repo.get_game_by_code = AsyncMock(return_value=game)
             repo.get_format_by_code = AsyncMock(return_value=fmt)
             repo.get_banned_cards = AsyncMock(return_value=[banned])
@@ -252,8 +201,8 @@ class TestListBannedCards:
         game = make_game()
         fmt = make_format()
 
-        with patch("rules_service.api.routes.RulesRepository") as MockRepo:
-            repo = MockRepo.return_value
+        with patch("rules_service.api.routes.RulesRepository") as mock_repo_cls:
+            repo = mock_repo_cls.return_value
             repo.get_game_by_code = AsyncMock(return_value=game)
             repo.get_format_by_code = AsyncMock(return_value=fmt)
             repo.get_banned_cards = AsyncMock(return_value=[])
@@ -264,8 +213,8 @@ class TestListBannedCards:
         assert response.json()["total"] == 0
 
     async def test_banned_game_not_found(self, client):
-        with patch("rules_service.api.routes.RulesRepository") as MockRepo:
-            repo = MockRepo.return_value
+        with patch("rules_service.api.routes.RulesRepository") as mock_repo_cls:
+            repo = mock_repo_cls.return_value
             repo.get_game_by_code = AsyncMock(return_value=None)
 
             response = await client.get("/rules/unknown/banned/standard")
@@ -275,8 +224,8 @@ class TestListBannedCards:
     async def test_banned_format_not_found(self, client):
         game = make_game()
 
-        with patch("rules_service.api.routes.RulesRepository") as MockRepo:
-            repo = MockRepo.return_value
+        with patch("rules_service.api.routes.RulesRepository") as mock_repo_cls:
+            repo = mock_repo_cls.return_value
             repo.get_game_by_code = AsyncMock(return_value=game)
             repo.get_format_by_code = AsyncMock(return_value=None)
 
@@ -291,8 +240,8 @@ class TestGetCardLegality:
     async def test_legality_success(self, client):
         game = make_game()
 
-        with patch("rules_service.api.routes.RulesRepository") as MockRepo:
-            repo = MockRepo.return_value
+        with patch("rules_service.api.routes.RulesRepository") as mock_repo_cls:
+            repo = mock_repo_cls.return_value
             repo.get_game_by_code = AsyncMock(return_value=game)
             repo.get_card_legality = AsyncMock(return_value=[
                 {
@@ -320,8 +269,8 @@ class TestGetCardLegality:
         assert data["legalities"][1]["status"] == "banned"
 
     async def test_legality_game_not_found(self, client):
-        with patch("rules_service.api.routes.RulesRepository") as MockRepo:
-            repo = MockRepo.return_value
+        with patch("rules_service.api.routes.RulesRepository") as mock_repo_cls:
+            repo = mock_repo_cls.return_value
             repo.get_game_by_code = AsyncMock(return_value=None)
 
             response = await client.get("/rules/unknown/legality/Any Card")
@@ -329,30 +278,30 @@ class TestGetCardLegality:
         assert response.status_code == 404
 
 
+def _mock_validator_repo(game=None, fmt=None, banned=None, restricted=None, constraints=None):
+    """Contexto de patch para RulesRepository dentro del validator.
+
+    Permite testear el flujo HTTP → validator → response sin mockear el validator completo.
+    """
+    return patch("rules_service.services.validator.RulesRepository",
+                 **{"return_value.get_game_by_code": AsyncMock(return_value=game or make_game()),
+                    "return_value.get_format_by_code": AsyncMock(return_value=fmt or make_format()),
+                    "return_value.get_banned_card_names": AsyncMock(return_value=banned or set()),
+                    "return_value.get_restricted_card_names": AsyncMock(return_value=restricted or set()),
+                    "return_value.get_card_limits_dict": AsyncMock(return_value={}),
+                    "return_value.get_format_constraints_dict": AsyncMock(return_value=constraints or {})})
+
+
 class TestValidateDeck:
-    """Tests para POST /rules/{game_code}/validate-deck."""
+    """Tests para POST /rules/{game_code}/validate-deck.
+
+    Usan el validator real con RulesRepository mockeado para testear el flujo completo
+    HTTP → deserialización → validación → serialización → response.
+    """
 
     async def test_validate_deck_success(self, client):
-        game = make_game()
-        fmt = make_format(min_cards=60)
-
-        with patch("rules_service.api.routes.MTGRuleValidator") as MockValidator:
-            validator = MockValidator.return_value
-            validator.validate = AsyncMock(return_value={
-                "valid": True,
-                "format": "standard",
-                "game": "mtg",
-                "errors": [],
-                "warnings": [],
-                "stats": {
-                    "total_cards": 60,
-                    "unique_cards": 3,
-                    "main_deck_cards": 60,
-                    "sideboard_cards": 0,
-                    "commander": None,
-                },
-            })
-
+        """Mazo válido: 200, valid=True, stats correctas."""
+        with _mock_validator_repo():
             response = await client.post(
                 "/rules/mtg/validate-deck",
                 json={
@@ -368,43 +317,19 @@ class TestValidateDeck:
         data = response.json()
         assert data["valid"] is True
         assert data["format"] == "standard"
+        assert data["game"] == "mtg"
         assert data["stats"]["total_cards"] == 60
 
-    async def test_validate_deck_with_errors(self, client):
-        game = make_game()
-
-        with patch("rules_service.api.routes.MTGRuleValidator") as MockValidator:
-            validator = MockValidator.return_value
-            validator.validate = AsyncMock(return_value={
-                "valid": False,
-                "format": "modern",
-                "game": "mtg",
-                "errors": [
-                    {
-                        "code": "BANNED_CARD",
-                        "card_name": "Deathrite Shaman",
-                        "message": "'Deathrite Shaman' está prohibida en Modern",
-                        "severity": "error",
-                        "details": {"format": "Modern"},
-                    }
-                ],
-                "warnings": [],
-                "stats": {
-                    "total_cards": 30,
-                    "unique_cards": 3,
-                    "main_deck_cards": 30,
-                    "sideboard_cards": 0,
-                    "commander": None,
-                },
-            })
-
+    async def test_validate_deck_with_banned_card(self, client):
+        """Carta baneada: valid=False con error BANNED_CARD."""
+        with _mock_validator_repo(banned={"Deathrite Shaman"}):
             response = await client.post(
                 "/rules/mtg/validate-deck",
                 json={
                     "format_code": "modern",
                     "cards": [
                         {"canonical_name": "Deathrite Shaman", "quantity": 1},
-                        {"canonical_name": "Mountain", "quantity": 29},
+                        {"canonical_name": "Mountain", "quantity": 59},
                     ],
                 },
             )
@@ -412,29 +337,43 @@ class TestValidateDeck:
         assert response.status_code == 200
         data = response.json()
         assert data["valid"] is False
-        assert len(data["errors"]) == 1
-        assert data["errors"][0]["code"] == "BANNED_CARD"
+        assert any(e["code"] == "BANNED_CARD" for e in data["errors"])
 
-    async def test_validate_deck_commander(self, client):
-        game = make_game()
+    async def test_validate_deck_game_code_passed_correctly(self, client):
+        """El game_code del path se pasa correctamente al validator."""
+        with patch("rules_service.services.validator.RulesRepository") as mock_repo_cls:
+            repo = mock_repo_cls.return_value
+            repo.get_game_by_code = AsyncMock(return_value=None)  # game not found
+            repo.get_format_by_code = AsyncMock(return_value=make_format())
+            repo.get_banned_card_names = AsyncMock(return_value=set())
+            repo.get_restricted_card_names = AsyncMock(return_value=set())
+            repo.get_card_limits_dict = AsyncMock(return_value={})
+            repo.get_format_constraints_dict = AsyncMock(return_value={})
 
-        with patch("rules_service.api.routes.MTGRuleValidator") as MockValidator:
-            validator = MockValidator.return_value
-            validator.validate = AsyncMock(return_value={
-                "valid": True,
-                "format": "commander",
-                "game": "mtg",
-                "errors": [],
-                "warnings": [],
-                "stats": {
-                    "total_cards": 100,
-                    "unique_cards": 100,
-                    "main_deck_cards": 100,
-                    "sideboard_cards": 0,
-                    "commander": "Krenko, Mob Boss",
+            response = await client.post(
+                "/rules/lairen/validate-deck",
+                json={
+                    "format_code": "standard",
+                    "cards": [{"canonical_name": "Some Card", "quantity": 60}],
                 },
-            })
+            )
 
+        assert response.status_code == 200
+        data = response.json()
+        # game_code "lairen" se pasó al validator → GAME_NOT_FOUND porque no existe en mock
+        assert any(e["code"] == "GAME_NOT_FOUND" for e in data["errors"])
+
+    async def test_validate_deck_commander_flow(self, client):
+        """Flujo Commander completo: commander se reporta en stats."""
+        fmt = make_format(
+            code="commander", name="Commander",
+            min_cards=100, max_cards=100, is_singleton=True, max_copies=1,
+        )
+        constraints = {
+            "color_identity": {"enabled": True},
+            "commander_required": {"enabled": True},
+        }
+        with _mock_validator_repo(fmt=fmt, constraints=constraints):
             response = await client.post(
                 "/rules/mtg/validate-deck",
                 json={
@@ -458,48 +397,24 @@ class TestValidateDeck:
         assert data["stats"]["commander"] == "Krenko, Mob Boss"
 
     async def test_validate_deck_invalid_request(self, client):
-        """Request sin cartas devuelve error de validación."""
+        """Request sin cartas devuelve error de validación 422."""
         response = await client.post(
             "/rules/mtg/validate-deck",
-            json={
-                "format_code": "standard",
-                "cards": [],  # Empty cards list
-            },
+            json={"format_code": "standard", "cards": []},
         )
-
-        assert response.status_code == 422  # Validation error
+        assert response.status_code == 422
 
     async def test_validate_deck_missing_format(self, client):
-        """Request sin formato devuelve error de validación."""
+        """Request sin format_code devuelve error de validación 422."""
         response = await client.post(
             "/rules/mtg/validate-deck",
-            json={
-                "cards": [{"canonical_name": "Lightning Bolt", "quantity": 4}],
-            },
+            json={"cards": [{"canonical_name": "Lightning Bolt", "quantity": 4}]},
         )
-
-        assert response.status_code == 422  # Validation error
+        assert response.status_code == 422
 
     async def test_validate_deck_with_sideboard(self, client):
-        game = make_game()
-
-        with patch("rules_service.api.routes.MTGRuleValidator") as MockValidator:
-            validator = MockValidator.return_value
-            validator.validate = AsyncMock(return_value={
-                "valid": True,
-                "format": "standard",
-                "game": "mtg",
-                "errors": [],
-                "warnings": [],
-                "stats": {
-                    "total_cards": 75,
-                    "unique_cards": 8,
-                    "main_deck_cards": 60,
-                    "sideboard_cards": 15,
-                    "commander": None,
-                },
-            })
-
+        """Sideboard se refleja en stats.sideboard_cards."""
+        with _mock_validator_repo():
             response = await client.post(
                 "/rules/mtg/validate-deck",
                 json={
@@ -518,3 +433,4 @@ class TestValidateDeck:
         assert response.status_code == 200
         data = response.json()
         assert data["stats"]["sideboard_cards"] == 15
+        assert data["stats"]["main_deck_cards"] == 60

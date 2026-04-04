@@ -2,7 +2,7 @@
 
 import uuid
 from collections.abc import AsyncGenerator
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -20,7 +20,7 @@ from rules_service.db.models import (
 
 def utc_now() -> datetime:
     """Timestamp UTC naive para PostgreSQL."""
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 def _make_mock(spec_class, **attrs):
@@ -39,6 +39,51 @@ def _make_game_format_mock(**attrs):
     for key, value in attrs.items():
         setattr(mock_gf, key, value)
     return mock_gf
+
+
+# === Helpers compartidos (usados por múltiples archivos de test) ===
+
+
+def make_game(code="mtg", name="Magic: The Gathering"):
+    """Crear mock de RuleGame."""
+    obj = MagicMock(spec=RuleGame)
+    obj.id = uuid.UUID("00000000-0000-0000-0000-000000000001")
+    obj.code = code
+    obj.name = name
+    obj.active = True
+    return obj
+
+
+def make_format(code="standard", name="Standard", **kwargs):
+    """Crear mock de RuleFormat con atributos de game_format.
+
+    Los atributos _gf_* simulan los datos que el repository agrega
+    dinámicamente después del JOIN con game_format.
+    """
+    obj = MagicMock(spec=RuleFormat)
+    obj.id = uuid.UUID("00000000-0000-0000-0000-000000000010")
+    obj.game_format_id = uuid.UUID("00000000-0000-0000-0000-00000000000f")
+    obj._gf_code = code
+    obj._gf_name = name
+    obj._gf_is_active = kwargs.get("is_active", True)
+    obj.min_cards = kwargs.get("min_cards", 60)
+    obj.max_cards = kwargs.get("max_cards", None)
+    obj.max_copies = kwargs.get("max_copies", 4)
+    obj.is_singleton = kwargs.get("is_singleton", False)
+    obj.description = kwargs.get("description", None)
+    obj.legal_sets = kwargs.get("legal_sets", None)
+    obj.banned_date_cutoff = kwargs.get("banned_date_cutoff", None)
+    return obj
+
+
+def make_game_format(code="standard", name="Standard", is_active=True):
+    """Crear mock de GameFormat (mtcg-common)."""
+    gf = MagicMock()
+    gf.id = uuid.UUID("00000000-0000-0000-0000-00000000000f")
+    gf.code = code
+    gf.name = name
+    gf.is_active = is_active
+    return gf
 
 
 # === Objetos de ejemplo ===
