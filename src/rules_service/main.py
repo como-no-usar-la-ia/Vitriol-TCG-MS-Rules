@@ -33,7 +33,7 @@ def serve(host: str, port: int, reload: bool):
 
 @cli.command(name="seed-data")
 def seed_data():
-    """Insertar datos iniciales (juegos + formatos MTG) de forma idempotente."""
+    """Insertar datos iniciales (juegos + formatos MTG + Lairen) de forma idempotente."""
     import asyncio
 
     from rules_service.database import init_db
@@ -45,8 +45,27 @@ def seed_data():
     click.echo("")
     click.echo("✅ Seed completado:")
     click.echo(f"   Juegos creados:      {stats['games_created']}")
-    click.echo(f"   Formatos creados:    {stats['formats_created']}")
+    click.echo(f"   Game formats creados: {stats['game_formats_created']}")
+    click.echo(f"   Rule formats creados: {stats['rule_formats_created']}")
     click.echo(f"   Constraints creados: {stats['constraints_created']}")
+
+
+@cli.command(name="seed-lairen-bans")
+def seed_lairen_bans_cmd():
+    """Insertar bans de Lairen desde catalog_item.attributes.prohibited."""
+    import asyncio
+
+    from rules_service.database import init_db
+    from rules_service.services.seed_service import seed_lairen_bans
+
+    init_db()
+    stats = asyncio.run(seed_lairen_bans())
+
+    click.echo("")
+    click.echo("✅ Seed bans Lairen completado:")
+    click.echo(f"   Formatos procesados: {stats['formats_processed']}")
+    click.echo(f"   Bans insertados:     {stats['bans_added']}")
+    click.echo(f"   Bans omitidos:       {stats['bans_skipped']}")
 
 
 @cli.command()

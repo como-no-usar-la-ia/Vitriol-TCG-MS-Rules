@@ -100,6 +100,9 @@ class DeckCard(BaseModel):
     is_sideboard: bool = False
     color_identity: list[str] = Field(default_factory=list)
     type_line: str | None = None
+    rarity: str | None = None
+    subtypes: list[str] = Field(default_factory=list)
+    supertype: str | None = None
 
 
 class DeckValidationRequest(BaseModel):

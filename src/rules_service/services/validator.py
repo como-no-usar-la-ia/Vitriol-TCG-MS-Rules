@@ -188,6 +188,27 @@ class MTGRuleValidator:
             commander_errors = self._validate_commander(commander, fmt)
             errors.extend(commander_errors)
 
+        # 9. Validaciones de constraints genéricos (Lairen, etc.)
+        guardian = None
+
+        if constraints.get("guardian_required", {}).get("enabled", False):
+            guardian_errors, guardian = self._validate_guardian_required(
+                main_deck, constraints
+            )
+            errors.extend(guardian_errors)
+
+        if constraints.get("single_tribe", {}).get("enabled", False):
+            tribe_errors = self._validate_single_tribe(
+                main_deck, constraints, guardian=guardian
+            )
+            errors.extend(tribe_errors)
+
+        if constraints.get("rarity_restriction", {}).get("enabled", False):
+            rarity_errors = self._validate_rarity_restriction(
+                request.cards, constraints
+            )
+            errors.extend(rarity_errors)
+
         # Construir stats
         stats = DeckValidationStats(
             total_cards=total_main + total_sideboard,
@@ -350,6 +371,141 @@ class MTGRuleValidator:
                     message=f"'{commander.canonical_name}' no es una criatura legendaria",
                     severity="error",
                     details={"type_line": commander.type_line},
+                ))
+
+        return errors
+
+    def _validate_guardian_required(
+        self,
+        cards: list[DeckCard],
+        constraints: dict,
+    ) -> tuple[list[ValidationError], DeckCard | None]:
+        """Validar que el mazo tenga exactamente 1 carta con el supertipo __REDACTADO_AUTH__.
+
+        Returns:
+            Tupla (errores, carta_guardián). Si no hay exactamente 1,
+            el guardián es None.
+        """
+        errors: list[ValidationError] = []
+        required_supertype = constraints["guardian_required"].get(
+            "supertype", ""
+        ).upper()
+
+        guardian_candidates = [
+            c for c in cards
+            if c.supertype and c.supertype.upper() == required_supertype
+        ]
+
+        if len(guardian_candidates) == 0:
+            errors.append(ValidationError(
+                code="MISSING_GUARDIAN",
+                message=f"El mazo debe contener exactamente 1 carta con supertipo '{required_supertype.lower()}'",
+                severity="error",
+            ))
+            return errors, None
+
+        if len(guardian_candidates) > 1:
+            names = [c.canonical_name for c in guardian_candidates]
+            errors.append(ValidationError(
+                code="MULTIPLE_GUARDIANS",
+                message=f"El mazo debe tener exactamente 1 carta con supertipo '{required_supertype.lower()}', "
+                        f"pero tiene {len(guardian_candidates)}: {', '.join(names)}",
+                severity="error",
+                details={"guardians": names},
+            ))
+            return errors, None
+
+        return errors, guardian_candidates[0]
+
+    def _validate_single_tribe(
+        self,
+        cards: list[DeckCard],
+        constraints: dict,
+        guardian: DeckCard | None = None,
+    ) -> list[ValidationError]:
+        """Validar que todas las cartas compartan al menos una tribu (subtype).
+
+        Si hay guardián, la tribu se determina por los subtypes del guardián
+        (excluyendo el supertype). Si no hay guardián (Alianza), se requiere
+        que todas las cartas compartan al menos un subtype en común.
+        """
+        errors: list[ValidationError] = []
+
+        # Determinar subtypes de referencia
+        if guardian is not None:
+            guardian_supertype = constraints.get(
+                "guardian_required", {}
+            ).get("supertype", "").upper()
+            reference_subtypes = {
+                s.upper() for s in guardian.subtypes
+            } - {guardian_supertype}
+        else:
+            # Alianza: intersección de todos los subtypes
+            all_subtype_sets = [
+                {s.upper() for s in c.subtypes}
+                for c in cards if c.subtypes
+            ]
+            if not all_subtype_sets:
+                return errors
+            reference_subtypes = set.intersection(*all_subtype_sets)
+            if not reference_subtypes:
+                # No hay tribu común, todas fallan
+                for card in cards:
+                    if card.subtypes:
+                        errors.append(ValidationError(
+                            code="TRIBE_MISMATCH",
+                            card_name=card.canonical_name,
+                            message=f"'{card.canonical_name}' no comparte tribu con el resto del mazo",
+                            severity="error",
+                        ))
+                return errors
+
+        for card in cards:
+            # Saltar al guardián mismo
+            if guardian and card.canonical_name == guardian.canonical_name:
+                continue
+            # Cartas sin subtypes siempre permitidas
+            if not card.subtypes:
+                continue
+            card_subtypes = {s.upper() for s in card.subtypes}
+            if not card_subtypes & reference_subtypes:
+                errors.append(ValidationError(
+                    code="TRIBE_MISMATCH",
+                    card_name=card.canonical_name,
+                    message=f"'{card.canonical_name}' no comparte tribu con el mazo",
+                    severity="error",
+                ))
+
+        return errors
+
+    def _validate_rarity_restriction(
+        self,
+        cards: list[DeckCard],
+        constraints: dict,
+    ) -> list[ValidationError]:
+        """Validar que todas las cartas tengan rareza permitida."""
+        errors: list[ValidationError] = []
+        allowed = {
+            r.lower()
+            for r in constraints["rarity_restriction"].get(
+                "allowed_rarities", []
+            )
+        }
+
+        for card in cards:
+            # Sin rareza = backward compat (MTG no envía rarity)
+            if card.rarity is None:
+                continue
+            if card.rarity.lower() not in allowed:
+                errors.append(ValidationError(
+                    code="RARITY_NOT_ALLOWED",
+                    card_name=card.canonical_name,
+                    message=f"'{card.canonical_name}' tiene rareza '{card.rarity}' que no está permitida en este formato",
+                    severity="error",
+                    details={
+                        "rarity": card.rarity,
+                        "allowed": sorted(allowed),
+                    },
                 ))
 
         return errors

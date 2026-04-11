@@ -20,6 +20,9 @@ def make_card(name="Lightning Bolt", quantity=1, **kwargs):
         is_sideboard=kwargs.get("is_sideboard", False),
         color_identity=kwargs.get("color_identity", []),
         type_line=kwargs.get("type_line"),
+        rarity=kwargs.get("rarity"),
+        subtypes=kwargs.get("subtypes", []),
+        supertype=kwargs.get("supertype"),
     )
 
 
@@ -468,3 +471,227 @@ class TestSideboard:
         result = await validator.validate("mtg", request)
 
         assert not any(e.code == "RESTRICTED_CARD" for e in result.errors)
+
+
+# === Constraints de Lairen ===
+
+# Tests directos de los métodos de validación (sin mocks de repository,
+# ya que son funciones puras que operan sobre listas de DeckCard).
+
+
+GUARDIAN_CONSTRAINTS = {
+    "guardian_required": {"enabled": True, "supertype": "Realeza"},
+    "single_tribe": {"enabled": True},
+}
+
+ESCUDERO_CONSTRAINTS = {
+    "rarity_restriction": {"enabled": True, "allowed_rarities": ["common", "uncommon"]},
+}
+
+ALIANZA_CONSTRAINTS = {
+    "single_tribe": {"enabled": True},
+}
+
+
+class TestGuardianRequired:
+    """Tests para constraint guardian_required."""
+
+    def test_guardian_ok(self):
+        """Mazo con exactamente 1 Realeza pasa validación."""
+        v = MTGRuleValidator(AsyncMock())
+        cards = [
+            make_card("Rey Augustus", 1, supertype="REALEZA", subtypes=["SOLDADO", "REALEZA"]),
+            make_card("Soldado", 1, subtypes=["SOLDADO"]),
+        ]
+        constraints = {"guardian_required": {"enabled": True, "supertype": "Realeza"}}
+        errors, guardian = v._validate_guardian_required(cards, constraints)
+        assert len(errors) == 0
+        assert guardian is not None
+        assert guardian.canonical_name == "Rey Augustus"
+
+    def test_missing_guardian(self):
+        """Sin carta Realeza genera error MISSING_GUARDIAN."""
+        v = MTGRuleValidator(AsyncMock())
+        cards = [
+            make_card("Soldado", 1, subtypes=["SOLDADO"]),
+            make_card("Dragon", 1, subtypes=["DRAGON"]),
+        ]
+        constraints = {"guardian_required": {"enabled": True, "supertype": "Realeza"}}
+        errors, guardian = v._validate_guardian_required(cards, constraints)
+        assert len(errors) == 1
+        assert errors[0].code == "MISSING_GUARDIAN"
+        assert guardian is None
+
+    def test_multiple_guardians(self):
+        """Más de 1 carta Realeza genera error MULTIPLE_GUARDIANS."""
+        v = MTGRuleValidator(AsyncMock())
+        cards = [
+            make_card("Rey Augustus", 1, supertype="REALEZA", subtypes=["SOLDADO"]),
+            make_card("Reina Sofia", 1, supertype="REALEZA", subtypes=["NOBLE"]),
+        ]
+        constraints = {"guardian_required": {"enabled": True, "supertype": "Realeza"}}
+        errors, guardian = v._validate_guardian_required(cards, constraints)
+        assert len(errors) == 1
+        assert errors[0].code == "MULTIPLE_GUARDIANS"
+        assert guardian is None
+
+    def test_guardian_case_insensitive(self):
+        """Match de supertype es case-insensitive."""
+        v = MTGRuleValidator(AsyncMock())
+        cards = [
+            make_card("Rey", 1, supertype="realeza"),
+        ]
+        constraints = {"guardian_required": {"enabled": True, "supertype": "REALEZA"}}
+        errors, guardian = v._validate_guardian_required(cards, constraints)
+        assert len(errors) == 0
+        assert guardian is not None
+
+
+class TestSingleTribe:
+    """Tests para constraint single_tribe."""
+
+    def test_tribe_ok_guardian_format(self):
+        """Cartas comparten tribu del guardián."""
+        v = MTGRuleValidator(AsyncMock())
+        guardian = make_card("Rey", 1, supertype="REALEZA", subtypes=["SOLDADO", "REALEZA"])
+        cards = [
+            guardian,
+            make_card("Soldado A", 1, subtypes=["SOLDADO"]),
+            make_card("Soldado B", 1, subtypes=["SOLDADO", "GUERRERO"]),
+        ]
+        constraints = {
+            "guardian_required": {"enabled": True, "supertype": "Realeza"},
+            "single_tribe": {"enabled": True},
+        }
+        errors = v._validate_single_tribe(cards, constraints, guardian=guardian)
+        assert len(errors) == 0
+
+    def test_tribe_mismatch_guardian_format(self):
+        """Carta con tribu distinta al guardián genera error."""
+        v = MTGRuleValidator(AsyncMock())
+        guardian = make_card("Rey", 1, supertype="REALEZA", subtypes=["SOLDADO", "REALEZA"])
+        cards = [
+            guardian,
+            make_card("Dragon", 1, subtypes=["DRAGON"]),
+        ]
+        constraints = {
+            "guardian_required": {"enabled": True, "supertype": "Realeza"},
+            "single_tribe": {"enabled": True},
+        }
+        errors = v._validate_single_tribe(cards, constraints, guardian=guardian)
+        assert len(errors) == 1
+        assert errors[0].code == "TRIBE_MISMATCH"
+
+    def test_no_subtypes_card_allowed(self):
+        """Carta sin subtypes siempre permitida (no restringida por tribu)."""
+        v = MTGRuleValidator(AsyncMock())
+        guardian = make_card("Rey", 1, supertype="REALEZA", subtypes=["SOLDADO", "REALEZA"])
+        cards = [
+            guardian,
+            make_card("Hechizo", 1),  # sin subtypes
+        ]
+        constraints = {
+            "guardian_required": {"enabled": True, "supertype": "Realeza"},
+            "single_tribe": {"enabled": True},
+        }
+        errors = v._validate_single_tribe(cards, constraints, guardian=guardian)
+        assert len(errors) == 0
+
+    def test_supertype_excluded_from_tribe(self):
+        """El supertype (REALEZA) se excluye de los subtypes de referencia del guardián."""
+        v = MTGRuleValidator(AsyncMock())
+        # Guardián solo tiene REALEZA como subtype → referencia queda vacía
+        guardian = make_card("Rey", 1, supertype="REALEZA", subtypes=["REALEZA"])
+        cards = [
+            guardian,
+            make_card("Otra", 1, subtypes=["REALEZA"]),  # Comparte REALEZA como subtype
+        ]
+        constraints = {
+            "guardian_required": {"enabled": True, "supertype": "Realeza"},
+            "single_tribe": {"enabled": True},
+        }
+        # Referencia vacía → toda carta con subtypes falla
+        errors = v._validate_single_tribe(cards, constraints, guardian=guardian)
+        assert len(errors) == 1
+        assert errors[0].code == "TRIBE_MISMATCH"
+
+    def test_alianza_common_tribe(self):
+        """Alianza: todas las cartas comparten al menos una tribu."""
+        v = MTGRuleValidator(AsyncMock())
+        cards = [
+            make_card("A", 1, subtypes=["SOLDADO", "GUERRERO"]),
+            make_card("B", 1, subtypes=["SOLDADO", "NOBLE"]),
+            make_card("C", 1, subtypes=["SOLDADO"]),
+        ]
+        constraints = ALIANZA_CONSTRAINTS
+        errors = v._validate_single_tribe(cards, constraints, guardian=None)
+        assert len(errors) == 0
+
+    def test_alianza_no_common_tribe(self):
+        """Alianza: cartas sin tribu en común generan error."""
+        v = MTGRuleValidator(AsyncMock())
+        cards = [
+            make_card("A", 1, subtypes=["SOLDADO"]),
+            make_card("B", 1, subtypes=["DRAGON"]),
+        ]
+        constraints = ALIANZA_CONSTRAINTS
+        errors = v._validate_single_tribe(cards, constraints, guardian=None)
+        assert len(errors) == 2
+        assert all(e.code == "TRIBE_MISMATCH" for e in errors)
+
+    def test_alianza_all_empty_subtypes(self):
+        """Alianza: sin subtypes no aplica restricción."""
+        v = MTGRuleValidator(AsyncMock())
+        cards = [
+            make_card("A", 1),
+            make_card("B", 1),
+        ]
+        constraints = ALIANZA_CONSTRAINTS
+        errors = v._validate_single_tribe(cards, constraints, guardian=None)
+        assert len(errors) == 0
+
+
+class TestRarityRestriction:
+    """Tests para constraint rarity_restriction."""
+
+    def test_all_allowed_rarities(self):
+        """Todas las cartas con rareza permitida."""
+        v = MTGRuleValidator(AsyncMock())
+        cards = [
+            make_card("Soldado", 1, rarity="common"),
+            make_card("Capitan", 1, rarity="uncommon"),
+        ]
+        errors = v._validate_rarity_restriction(cards, ESCUDERO_CONSTRAINTS)
+        assert len(errors) == 0
+
+    def test_rare_not_allowed(self):
+        """Carta rare en formato que solo permite common/uncommon."""
+        v = MTGRuleValidator(AsyncMock())
+        cards = [
+            make_card("Soldado", 1, rarity="common"),
+            make_card("Heroe", 1, rarity="rare"),
+        ]
+        errors = v._validate_rarity_restriction(cards, ESCUDERO_CONSTRAINTS)
+        assert len(errors) == 1
+        assert errors[0].code == "RARITY_NOT_ALLOWED"
+        assert "Heroe" in errors[0].message
+
+    def test_card_without_rarity_allowed(self):
+        """Carta sin rarity (backward compat) no genera error."""
+        v = MTGRuleValidator(AsyncMock())
+        cards = [
+            make_card("Soldado", 1, rarity="common"),
+            make_card("SinRareza", 1),  # rarity=None
+        ]
+        errors = v._validate_rarity_restriction(cards, ESCUDERO_CONSTRAINTS)
+        assert len(errors) == 0
+
+    def test_case_insensitive(self):
+        """Comparación de rareza es case-insensitive."""
+        v = MTGRuleValidator(AsyncMock())
+        cards = [
+            make_card("Soldado", 1, rarity="Common"),
+            make_card("Capitan", 1, rarity="Uncommon"),
+        ]
+        errors = v._validate_rarity_restriction(cards, ESCUDERO_CONSTRAINTS)
+        assert len(errors) == 0
