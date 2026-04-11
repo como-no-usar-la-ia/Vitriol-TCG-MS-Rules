@@ -1,0 +1,116 @@
+{
+  "metadata": {
+    "source": "lairentcg.com.ar/formatos",
+    "version": "1.0.0",
+    "notes": "Ban lists de Dominación, Antiguo y Alianza se cargan desde catalog_item.attributes.prohibited vía seed_lairen_bans()"
+  },
+  "formats": [
+    {
+      "code": "dominacion",
+      "name": "Dominación",
+      "description": "Formato principal con rotación. Usar cartas de las expansiones más recientes.",
+      "min_cards": 45,
+      "max_cards": 60,
+      "max_copies": 4,
+      "is_singleton": false,
+      "has_ban_list": true,
+      "constraints": []
+    },
+    {
+      "code": "antiguo",
+      "name": "Antiguo",
+      "description": "Todas las expansiones son legales, sin rotación. Desde Fundamentos en adelante.",
+      "min_cards": 45,
+      "max_cards": 60,
+      "max_copies": 4,
+      "is_singleton": false,
+      "has_ban_list": true,
+      "constraints": []
+    },
+    {
+      "code": "guardian",
+      "name": "Guardián",
+      "description": "Singleton de 60 cartas con una carta Guardián (supertipo Realeza). Solo cartas del mismo subtipo que el Guardián. Todas las expansiones legales.",
+      "min_cards": 60,
+      "max_cards": 60,
+      "max_copies": 1,
+      "is_singleton": true,
+      "has_ban_list": false,
+      "constraints": [
+        {
+          "constraint_type": "guardian_required",
+          "constraint_value": {"enabled": true, "supertype": "Realeza"}
+        },
+        {
+          "constraint_type": "single_tribe",
+          "constraint_value": {"enabled": true}
+        }
+      ]
+    },
+    {
+      "code": "escudero",
+      "name": "Escudero",
+      "description": "Solo cartas de rareza bronce (común) y plata (infrecuente). Todas las expansiones legales.",
+      "min_cards": 45,
+      "max_cards": 60,
+      "max_copies": 4,
+      "is_singleton": false,
+      "has_ban_list": false,
+      "constraints": [
+        {
+          "constraint_type": "rarity_restriction",
+          "constraint_value": {"enabled": true, "allowed_rarities": ["common", "uncommon"]}
+        }
+      ]
+    },
+    {
+      "code": "alianza",
+      "name": "Alianza",
+      "description": "2v2: cada jugador construye con reglas de Dominación usando un único subtipo diferente. Vidas compartidas (40 iniciales, máx. 50).",
+      "min_cards": 45,
+      "max_cards": 60,
+      "max_copies": 4,
+      "is_singleton": false,
+      "has_ban_list": true,
+      "constraints": [
+        {
+          "constraint_type": "single_tribe",
+          "constraint_value": {"enabled": true}
+        }
+      ]
+    },
+    {
+      "code": "sellado",
+      "name": "Sellado",
+      "description": "Formato limitado: 6 boosters + 1 booster negro. Reino exactamente 30 cartas, sin límite de copias.",
+      "min_cards": 30,
+      "max_cards": 30,
+      "max_copies": 99,
+      "is_singleton": false,
+      "has_ban_list": false,
+      "constraints": []
+    },
+    {
+      "code": "draft",
+      "name": "Draft",
+      "description": "Formato limitado tipo draft. Reino exactamente 30 cartas, sin límite de copias.",
+      "min_cards": 30,
+      "max_cards": 30,
+      "max_copies": 99,
+      "is_singleton": false,
+      "has_ban_list": false,
+      "constraints": []
+    },
+    {
+      "code": "alquimia",
+      "name": "Alquimia",
+      "description": "Liga progresiva: comienza con 3 boosters y 15 cartas en el reino, crece con 1 booster por fecha.",
+      "min_cards": 15,
+      "max_cards": 15,
+      "max_copies": 99,
+      "is_singleton": false,
+      "has_ban_list": false,
+      "constraints": []
+    }
+  ]
+}
