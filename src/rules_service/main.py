@@ -1,11 +1,15 @@
 """CLI y FastAPI app para Rule Engine Service."""
 
+import logging
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+
 import click
 import uvicorn
-from contextlib import asynccontextmanager
-from datetime import datetime, timezone
 
 from rules_service.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 settings = get_settings()
 
@@ -79,7 +83,7 @@ def health():
         click.echo(response.json())
     except Exception as e:
         click.echo(f"Health check falló: {e}", err=True)
-        raise click.Abort()
+        raise click.Abort() from None
 
 
 @cli.command(name="sync-bans")
@@ -133,10 +137,15 @@ def sync_bans(game: str):
 @asynccontextmanager
 async def lifespan(app):
     """Gestionar ciclo de vida de la aplicación."""
-    from rules_service.database import init_db, close_db
+    from rules_service.database import close_db, init_db, wait_for_database
     from rules_service.services.cache_service import close_cache
 
     init_db()
+    if not await wait_for_database():
+        logger.error(
+            "PostgreSQL no respondió tras los reintentos; el servicio arranca igual "
+            "(/health es liveness puro; las requests fallarán hasta que la DB esté)"
+        )
     yield
     await close_db()
     await close_cache()
@@ -145,8 +154,9 @@ async def lifespan(app):
 def create_app():
     """Crear aplicación FastAPI."""
     from fastapi import FastAPI
+
     from rules_service.api.admin_routes import admin_router
-    from rules_service.api.routes import router, health_router
+    from rules_service.api.routes import health_router, router
 
     app = FastAPI(
         title="Rule Engine Service",
@@ -166,7 +176,7 @@ def create_app():
             "service": "rules-service",
             "version": "0.1.0",
             "status": "running",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
         }
 
     return app
