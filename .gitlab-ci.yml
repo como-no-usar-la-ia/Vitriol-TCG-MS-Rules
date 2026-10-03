@@ -4,7 +4,9 @@ variables:
   SERVICE_PORT_DEV: "18007"
   SERVICE_HEALTH_PATH: /health
   PYTHON_VERSION: "3.11"
-  PACKAGES: "mtcg-common events"
+  # Solo las deps locales que declara el pyproject (rules no usa mtcg_events;
+  # el repo GitLab de mtcg-events se llama "events" cuando se necesite)
+  PACKAGES: "mtcg-common"
 
 include:
   - project: '$CI_PROJECT_NAMESPACE/ci-templates'

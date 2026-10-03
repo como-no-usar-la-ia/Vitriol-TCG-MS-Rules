@@ -12,20 +12,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy shared packages source
-COPY ${PKGS}/mtcg-common/src/mtcg_common /app/mtcg_common/
-COPY ${PKGS}/events/src/mtcg_events /app/mtcg_events/
+# Shared package instalado desde su propio pyproject (trae sus deps declaradas:
+# pydantic, sqlalchemy[asyncio], alembic, prometheus-client, structlog)
+COPY ${PKGS}/mtcg-common/ /tmp/vendor/mtcg-common/
+RUN pip install --no-cache-dir /tmp/vendor/mtcg-common/
 
-# Copy service source
-COPY ${SVC}/src/rules_service /app/rules_service/
+# Servicio instalado desde su pyproject.toml: única fuente de verdad de deps
+# (lección VIT-63: la lista manual de pip divergía del pyproject y crasheaba prod)
+COPY ${SVC}/pyproject.toml /tmp/service/pyproject.toml
+COPY ${SVC}/src/ /tmp/service/src/
+RUN pip install --no-cache-dir /tmp/service/
 
-# Copy pyproject.toml for dependencies
-COPY ${SVC}/pyproject.toml /tmp/pyproject.toml
-
-# Install external dependencies only
-RUN pip install --no-cache-dir fastapi uvicorn sqlalchemy asyncpg pydantic pydantic-settings click httpx prometheus-client structlog redis
-
-# Set PYTHONPATH
+# PYTHONPATH=/app se mantiene para compatibilidad con mounts de desarrollo
 ENV PYTHONPATH=/app
 
 # Create non-root user
