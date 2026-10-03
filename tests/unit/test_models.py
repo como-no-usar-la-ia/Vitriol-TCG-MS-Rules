@@ -1,6 +1,5 @@
 """Tests para modelos SQLAlchemy del Rule Engine Service."""
 
-import uuid
 
 from rules_service.db.models import (
     RuleBannedCard,

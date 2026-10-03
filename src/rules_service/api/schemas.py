@@ -1,6 +1,6 @@
 """Schemas Pydantic para la API del Rule Engine Service."""
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from pydantic import BaseModel, Field
 
@@ -84,7 +84,7 @@ class HealthResponse(BaseModel):
     service: str = "rules-service"
     version: str = "0.1.0"
     timestamp: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc)
+        default_factory=lambda: datetime.now(UTC)
     )
 
 

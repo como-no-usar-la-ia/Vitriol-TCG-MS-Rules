@@ -1,14 +1,14 @@
 """Sincronización de datos desde fuentes externas (Scryfall)."""
 
 import logging
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from uuid import UUID
 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rules_service.config import get_settings
-from rules_service.db.models import RuleBannedCard, RuleFormat, RuleGame
+from rules_service.db.models import RuleBannedCard
 from rules_service.db.repository import RulesRepository
 
 logger = logging.getLogger(__name__)

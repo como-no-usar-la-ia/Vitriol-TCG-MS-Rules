@@ -1,17 +1,10 @@
 """Tests para el repository del Rule Engine Service."""
 
 import uuid
-from datetime import date
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import pytest
 
-from rules_service.db.models import (
-    RuleBannedCard,
-    RuleCardLimit,
-    RuleFormat,
-    RuleGame,
-)
 from rules_service.db.repository import RulesRepository
 
 

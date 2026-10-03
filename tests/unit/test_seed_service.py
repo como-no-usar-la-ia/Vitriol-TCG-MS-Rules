@@ -9,10 +9,10 @@ from pathlib import Path
 import pytest
 
 from rules_service.services.seed_service import (
+    _LAIREN_BANNED_FORMATS,
     COMMANDER_CONSTRAINTS,
     GAMES,
     MTG_FORMATS,
-    _LAIREN_BANNED_FORMATS,
     _load_lairen_formats,
 )
 

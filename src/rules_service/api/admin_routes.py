@@ -4,7 +4,7 @@ import logging
 from datetime import date
 
 from fastapi import APIRouter, HTTPException, status
-from sqlalchemy import delete, select
+from sqlalchemy import select
 
 from rules_service.api.dependencies import DbSessionDep
 from rules_service.api.schemas import (
@@ -13,7 +13,7 @@ from rules_service.api.schemas import (
     RemoveBanResponse,
     SyncResponse,
 )
-from rules_service.db.models import RuleBannedCard, RuleFormat, RuleGame
+from rules_service.db.models import RuleBannedCard
 from rules_service.db.repository import RulesRepository
 from rules_service.services.sync_service import ScryfallBanSync
 
@@ -118,11 +118,11 @@ async def remove_banned_card(ban_id: str, session: DbSessionDep):
 
     try:
         ban_uuid = UUID(ban_id)
-    except ValueError:
+    except ValueError as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"ID inválido: {ban_id}",
-        )
+        ) from err
 
     # Buscar el ban
     result = await session.execute(

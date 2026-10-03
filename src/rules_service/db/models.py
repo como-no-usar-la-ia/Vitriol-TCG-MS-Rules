@@ -88,13 +88,13 @@ class RuleFormat(Base):
     # Relationships
     # game_format está en mtcg-common con otro Base, usamos relationship con viewonly
     # y accedemos via query con JOIN explícito en el repository
-    constraints: Mapped[list["RuleFormatConstraint"]] = relationship(
+    constraints: Mapped[list[RuleFormatConstraint]] = relationship(
         back_populates="format"
     )
-    banned_cards: Mapped[list["RuleBannedCard"]] = relationship(
+    banned_cards: Mapped[list[RuleBannedCard]] = relationship(
         back_populates="format"
     )
-    card_limits: Mapped[list["RuleCardLimit"]] = relationship(
+    card_limits: Mapped[list[RuleCardLimit]] = relationship(
         back_populates="format"
     )
 
@@ -118,7 +118,7 @@ class RuleFormatConstraint(Base):
         DateTime, server_default=func.now()
     )
 
-    format: Mapped["RuleFormat"] = relationship(back_populates="constraints")
+    format: Mapped[RuleFormat] = relationship(back_populates="constraints")
 
 
 class RuleBannedCard(Base):
@@ -147,7 +147,7 @@ class RuleBannedCard(Base):
     announced_date: Mapped[date] = mapped_column(Date, nullable=False)
     effective_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
-    format: Mapped["RuleFormat"] = relationship(back_populates="banned_cards")
+    format: Mapped[RuleFormat] = relationship(back_populates="banned_cards")
 
 
 class RuleCardLimit(Base):
@@ -174,4 +174,4 @@ class RuleCardLimit(Base):
     max_copies: Mapped[int] = mapped_column(Integer, nullable=False)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    format: Mapped["RuleFormat"] = relationship(back_populates="card_limits")
+    format: Mapped[RuleFormat] = relationship(back_populates="card_limits")

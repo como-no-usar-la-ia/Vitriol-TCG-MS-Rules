@@ -18,10 +18,11 @@ import uuid
 from datetime import date
 from pathlib import Path
 
-from sqlalchemy import Boolean as SaBoolean, select
+from mtcg_common.db.catalog import CatalogItem, Game, GameFormat
+from sqlalchemy import Boolean as SaBoolean
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from mtcg_common.db.catalog import CatalogItem, Game, GameFormat
 from rules_service.database import get_session
 from rules_service.db.models import RuleBannedCard, RuleFormat, RuleFormatConstraint, RuleGame
 
@@ -422,8 +423,9 @@ async def seed_lairen_bans() -> dict:
                 select(CatalogItem.canonical_name)
                 .where(
                     CatalogItem.game_id == lairen_game.id,
-                    CatalogItem.attributes["prohibited"].astext.cast(SaBoolean)
-                    == True,  # noqa: E712
+                    CatalogItem.attributes["prohibited"]
+                    .astext.cast(SaBoolean)
+                    .is_(True),
                 )
                 .distinct()
             )

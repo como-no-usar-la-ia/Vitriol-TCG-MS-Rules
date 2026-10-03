@@ -7,10 +7,10 @@ Los formatos usan JOIN hacia game_format (mtcg-common) para code, name, is_activ
 import logging
 from uuid import UUID
 
+from mtcg_common.db.catalog import Game, GameFormat
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from mtcg_common.db.catalog import Game, GameFormat
 from rules_service.db.models import (
     RuleBannedCard,
     RuleCardLimit,

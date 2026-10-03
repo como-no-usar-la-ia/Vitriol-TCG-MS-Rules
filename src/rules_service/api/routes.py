@@ -1,7 +1,7 @@
 """Endpoints HTTP para Rule Engine Service."""
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, status
 
@@ -30,7 +30,7 @@ health_router = APIRouter(tags=["Health"])
 @health_router.get("/health", response_model=HealthResponse)
 async def health_check():
     """Health check del servicio."""
-    return HealthResponse(timestamp=datetime.now(timezone.utc))
+    return HealthResponse(timestamp=datetime.now(UTC))
 
 
 @router.get("/{game_code}/formats", response_model=FormatListResponse)
